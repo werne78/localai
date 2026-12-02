@@ -19,7 +19,7 @@ Im Zielordner (bzw. im verteilten ZIP `lokales-ki-paket-v6.zip`) liegen folgende
 * `install.bat`: Prüft Hardware & Voraussetzungen (Multi-GPU: wählt GPU mit größtem VRAM, löst relative Zielpfade absolut auf, sichert leeres `FREE_GB` ab, `winget` + `curl`-Fallback für VC++ Redistributable), lädt `bin\uv.exe` automatisch herunter, lädt Strata als ZIP von GitHub (bereinigt abgebrochene Entpack-Reste + prüft `ren`), wählt und lädt das passende Modell, richtet eine verschiebbare Python-3.12-Umgebung (`open-webui-venv` mit `--relocatable`) für Open WebUI ein und generiert `config.env` (ohne bestehende `config.env` zu überschreiben).
 * `start.bat`: Liest `config.env`, setzt alle Pfade inkl. ML-Caches (`XDG_CACHE_HOME`, `TORCH_HOME`, `SENTENCE_TRANSFORMERS_HOME`, `TIKTOKEN_CACHE_DIR`) dynamisch auf `%~dp0`, repariert `pyvenv.cfg` automatisch nach Ordner-Verschiebung, räumt `tmp\open-webui-*` auf, startet Strata ohne Browser-Tab mit PID-Tracking (`STARTED_STRATA` + `STRATA_PID`), wartet auf `/health`, ermittelt LAN-IPv4 über Default-Gateway, startet Open WebUI portabel via `python.exe -c "from open_webui import app; app()"` im PowerShell-`try/finally`-Wrapper (garantiert Strata-Stopp & `tmp`-Cleanup auch bei `Strg+C` + `J`), pausiert bei unerwartetem Absturz und öffnet den Browser (300s Timeout für Erststart).
 * `config.env`: Zentrale Konfiguration (Ports inkl. `STRATA_PORT`, API-Keys, Modell-Parameter, `WEBUI_AUTH=False`, `HOST=0.0.0.0`, ohne redundante absolute Pfade).
-* `README.txt`: Endnutzer-Dokumentation inkl. Heimnetz-Nutzung, Firewall-Hinweisen, Verschieben/Reparatur und Praxis-Tipps.
+* `README.md`: Endnutzer-Dokumentation inkl. Heimnetz-Nutzung, Firewall-Hinweisen, Verschieben/Reparatur und Praxis-Tipps.
 
 ---
 

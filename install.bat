@@ -451,13 +451,13 @@ if exist "!INSTALL_DIR!\config.env" (
     ) > "!INSTALL_DIR!\config.env"
 )
 
-:: Falls start.bat / README.txt im Installer-Ordner liegen, in Zielordner kopieren
+:: Falls start.bat / README.md im Installer-Ordner liegen, in Zielordner kopieren
 if /i not "!INSTALL_DIR!"=="%SCRIPT_DIR%" (
     if exist "%SCRIPT_DIR%\start.bat" (
         copy /y "%SCRIPT_DIR%\start.bat" "!INSTALL_DIR!\start.bat" >nul
     )
-    if exist "%SCRIPT_DIR%\README.txt" (
-        copy /y "%SCRIPT_DIR%\README.txt" "!INSTALL_DIR!\README.txt" >nul
+    if exist "%SCRIPT_DIR%\README.md" (
+        copy /y "%SCRIPT_DIR%\README.md" "!INSTALL_DIR!\README.md" >nul
     )
 )
 
@@ -494,7 +494,7 @@ echo   5. Nutzung von Tablet/Laptop im selben WLAN/LAN:
 echo      - Beim ersten Start das Windows-Firewall-Popup fuer "Private
 echo        Netzwerke" mit "Zugriff zulassen" bestaetigen.
 echo      - Die genaue Netzwerk-URL (z. B. http://192.168.x.x:3000) zeigt
-echo        dir "start.bat" direkt im Fenster an. Details siehe README.txt.
+echo        dir "start.bat" direkt im Fenster an. Details siehe README.md.
 echo ========================================================================
 echo.
 pause

@@ -170,7 +170,7 @@ if defined LAN_IP (
 echo.
 echo   HINWEIS FUER HEIMNETZ-ZUGRIFF:
 echo   Falls Windows beim ersten Start ein Firewall-Popup zeigt, klicke auf
-echo   "Zugriff zulassen" (Haken bei "Private Netzwerke"). Details: README.txt
+echo   "Zugriff zulassen" (Haken bei "Private Netzwerke"). Details: README.md
 echo.
 echo   ZUM BEENDEN: Druecke Strg+C in diesem Fenster.
 echo ========================================================================
