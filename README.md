@@ -1,100 +1,100 @@
-# LocalAI – Portables Lokales KI-Paket für Windows (Strata + Open WebUI)
+# LocalAI – Portable Local AI Suite for Windows (Strata + Open WebUI)
 
-Ein **100 % portables, sofort einsatzbereites lokales KI-Paket** für Windows 10/11 (64-Bit) – **ohne Docker**, **ohne vorinstalliertes Python** und **ohne Git**.
+A **100% portable, ready-to-use local AI package** for Windows 10/11 (64-bit) — **no Docker**, **no pre-installed Python**, and **no Git** required.
 
-Alle Downloads, Python-Runtimes, KI-Modelle, Caches (`uv`, `pip`, `huggingface`, `torch`, `sentence-transformers`, `tiktoken`), temporäre Dateien (`tmp`) sowie die Open-WebUI-Datenbank (`data\open-webui`) bleiben strikt im gewählten Zielordner. Der gesamte Ordner lässt sich jederzeit auf ein anderes Laufwerk verschieben oder durch einfaches Löschen rückstandslos entfernen.
+All downloads, Python runtimes, LLM weights, caches (`uv`, `pip`, `huggingface`, `torch`, `sentence-transformers`, `tiktoken`), temporary files (`tmp`), and the Open WebUI database (`data\open-webui`) stay strictly inside your chosen target folder. You can move the entire folder to another drive at any time, or uninstall cleanly by simply deleting the folder.
 
 ---
 
-## Architektur & Komponenten
+## Architecture & Components
 
-| Komponente | Adresse / Port | Aufgabe |
+| Component | Address / Port | Purpose |
 | :--- | :--- | :--- |
-| **[Strata](https://github.com/Niko1221/Strata)** | `http://127.0.0.1:8080` *(nur lokal)* | Lokale Inference-Engine für GPU/CPU mit OpenAI- (`/v1`) und Anthropic-kompatibler API (`/v1/messages`). |
-| **[Open WebUI](https://github.com/open-webui/open-webui)** | `http://0.0.0.0:3000` *(lokal & Heimnetz)* | Moderne Chat-Oberfläche mit RAG/Wissensdatenbanken, Bild-Upload, Presets und Zugriff von Tablet/Smartphone/Laptop im WLAN. |
-| **[uv](https://github.com/astral-sh/uv)** | `bin\uv.exe` *(automatisch geladen)* | Portable Python-3.12-Verwaltung für die isolierte, verschiebbare Open-WebUI-Umgebung (`open-webui-venv`). |
+| **[Strata](https://github.com/Niko1221/Strata)** | `http://127.0.0.1:8080` *(local only)* | Local GPU/CPU inference engine exposing OpenAI- (`/v1`) and Anthropic-compatible (`/v1/messages`) APIs. |
+| **[Open WebUI](https://github.com/open-webui/open-webui)** | `http://0.0.0.0:3000` *(local & LAN)* | Modern chat web UI with RAG/knowledge bases, image uploads, presets, and access from tablets, phones, or laptops on your local network. |
+| **[uv](https://github.com/astral-sh/uv)** | `bin\uv.exe` *(auto-downloaded)* | Portable Python 3.12 manager powering the isolated, relocatable Open WebUI virtual environment (`open-webui-venv`). |
 
 ---
 
-## Systemvoraussetzungen
+## System Requirements
 
-* **Betriebssystem:** Windows 10 (ab Version 1803) oder Windows 11 (64-Bit)
-* **Grafikkarte:** NVIDIA-GPU mit aktuellem Treiber (z. B. RTX 4070 / 4080 / 5080)
-* **Arbeitsspeicher:** Mindestens **32 GB RAM** (ab 64 GB RAM wird automatisch ein größeres 125B-MoE-Modell gewählt)
-* **Freier Speicherplatz:** 45–80 GB auf dem Ziellaufwerk (je nach erkanntem Hardware-Profil)
-* **Internetverbindung:** Nur einmalig für die Einrichtung (danach 100 % offline nutzbar)
-* **Visual C++ Redistributable (x64):** Falls noch nicht vorhanden, installiert `install.bat` es automatisch (per `winget` mit direktem Microsoft-Download-Fallback).
+* **OS:** Windows 10 (version 1803 or newer) or Windows 11 (64-bit)
+* **GPU:** NVIDIA GPU with up-to-date drivers (e.g., RTX 4070 / 4080 / 5080)
+* **RAM:** At least **32 GB system RAM** (64 GB+ RAM automatically selects a larger 125B MoE model)
+* **Disk Space:** 45–80 GB free on the target drive (depending on the detected hardware profile)
+* **Internet Connection:** Required once for initial setup (100% offline afterwards)
+* **Visual C++ Redistributable (x64):** Automatically installed by `install.bat` if missing (via `winget`, with a direct Microsoft download fallback).
 
 ---
 
-## Automatische Hardware- & Modellauswahl
+## Automatic Hardware & Model Selection
 
-`install.bat` erkennt VRAM (bei Multi-GPU automatisch die Karte mit dem meisten VRAM) sowie System-RAM und wählt das passende Modell automatisch aus:
+`install.bat` detects GPU VRAM (automatically picking the highest-VRAM GPU on multi-GPU systems) and system RAM, then selects the optimal model profile:
 
-| System-RAM | GPU / VRAM | Strata-Familie & Modell | Kontext | Min. freier Speicher |
+| System RAM | GPU / VRAM | Strata Family & Model | Context | Min. Free Space |
 | :--- | :--- | :--- | :--- | :--- |
-| **64 GB** (`>= 56 GB`) | `>= 15 GB` (z. B. RTX 4080/5080) | `qwen` / `IQ3_S` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 80 GB |
-| **64 GB** (`>= 56 GB`) | `< 15 GB` (z. B. RTX 4070) | `qwen` / `IQ3_XXS` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 70 GB |
-| **32 GB** (`>= 28 GB`) | `>= 15 GB` (z. B. RTX 4080/5080) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `65536` | 45 GB |
-| **32 GB** (`>= 28 GB`) | `< 15 GB` (z. B. RTX 4070) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `32768` | 45 GB |
+| **64 GB** (`>= 56 GB`) | `>= 15 GB` (e.g., RTX 4080/5080) | `qwen` / `IQ3_S` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 80 GB |
+| **64 GB** (`>= 56 GB`) | `< 15 GB` (e.g., RTX 4070) | `qwen` / `IQ3_XXS` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 70 GB |
+| **32 GB** (`>= 28 GB`) | `>= 15 GB` (e.g., RTX 4080/5080) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `65536` | 45 GB |
+| **32 GB** (`>= 28 GB`) | `< 15 GB` (e.g., RTX 4070) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `32768` | 45 GB |
 
 ---
 
 ## Installation
 
-1. Repository herunterladen (z. B. über **Code → Download ZIP**) und **vollständig** in einen beliebigen Ordner entpacken (z. B. `D:\Lokale-KI`) – nicht direkt aus der ZIP-Vorschau starten.
-2. Doppelklick auf **`install.bat`** *(alternativ per Parameter: `install.bat "D:\Lokale-KI"`).*
-   * Bei einer Windows-SmartScreen-Warnung: **„Weitere Informationen“ → „Trotzdem ausführen“**.
-3. Zielordner mit `[Enter]` bestätigen oder einen eigenen Pfad eingeben (relative Pfade werden automatisch aufgelöst).
-4. Das Skript erledigt alle 6 Schritte vollautomatisch:
-   1. Portable Ordnerstruktur anlegen & `bin\uv.exe` laden
-   2. NVIDIA-GPU & Treiber prüfen
-   3. System-RAM auslesen & optimales Modell bestimmen
-   4. Freien Speicherplatz & Visual C++ Redistributable (x64) prüfen
-   5. Strata herunterladen, einrichten und das KI-Modell laden *(je nach Leitung ca. 15–60 Min.)*
-   6. Isolierte, verschiebbare Python-3.12-Umgebung (`open-webui-venv`) mit Open WebUI einrichten und `config.env` generieren
+1. Download this repository (e.g., **Code → Download ZIP**) and **extract it completely** to any folder (e.g., `D:\LocalAI`) — do not run directly from the ZIP preview.
+2. Double-click **`install.bat`** *(or pass a target directory via CLI: `install.bat "D:\LocalAI"`).*
+   * If Windows SmartScreen appears, click **More info → Run anyway**.
+3. Press `[Enter]` to accept the default target folder, or enter a custom path (relative paths are resolved automatically).
+4. The installer automatically performs 6 steps:
+   1. Creates the portable directory layout and downloads `bin\uv.exe`
+   2. Checks NVIDIA GPU and driver version
+   3. Reads system RAM and selects the matching model profile
+   4. Checks free disk space and installs Visual C++ Redistributable (x64) if needed
+   5. Downloads and configures Strata and fetches the selected LLM *(~15–60 min depending on connection speed)*
+   6. Creates an isolated, relocatable Python 3.12 environment (`open-webui-venv`), installs Open WebUI, and writes `config.env`
 
 ---
 
-## Starten & Beenden
+## Starting & Stopping
 
-### Starten
-1. Doppelklick auf **`start.bat`** im Zielordner.
-2. Strata startet in einem separaten Fenster (`Strata KI-Server`, ohne eigenen Browser-Tab) und lädt das Modell in RAM/VRAM *(ca. 1–3 Minuten)*.
-3. Sobald der `/health`-Check erfolgreich ist, startet Open WebUI und öffnet automatisch den Browser unter **`http://localhost:3000`**.
-4. Im Standard ist der anmeldefreie Single-User-Modus aktiv (`WEBUI_AUTH=False`) – du landest direkt im Chat ohne Registrierung oder Login.
+### Starting
+1. Double-click **`start.bat`** inside the installation folder.
+2. Strata launches in a separate console window (`Strata KI-Server`, without opening its own browser tab) and loads the model into RAM/VRAM *(~1–3 minutes)*.
+3. Once Strata's `/health` endpoint responds, Open WebUI starts and automatically opens your browser at **`http://localhost:3000`**.
+4. Passwordless single-user mode (`WEBUI_AUTH=False`) is enabled by default — you land straight in the chat without registration or login.
 
-### Beenden
-* Im schwarzen Hauptfenster **`Strg+C`** drücken *(die anschließende Windows-Rückfrage „Batchvorgang abbrechen (J/N)?“ kann beliebig mit `J` oder `N` bestätigt werden)*.
-* Open WebUI, das selbst gestartete Strata-Fenster (über gespeicherte PID) sowie temporäre `tmp\open-webui-*`-Ordner werden dabei immer sauber beendet bzw. aufgeräumt.
+### Stopping
+* Press **`Ctrl+C`** in the main console window *(the Windows `Terminate batch job (Y/N)?` prompt can be answered with either `Y` or `N`)*.
+* Open WebUI, the Strata instance started by `start.bat` (tracked by PID), and any temporary `tmp\open-webui-*` directories are always shut down and cleaned up cleanly.
 
 ---
 
-## Nutzung im lokalen Netzwerk (Tablet, Smartphone, weiterer Laptop)
+## Local Network Access (Tablet, Phone, Laptop)
 
-Die KI-Berechnung läuft komplett auf dem NVIDIA-PC; andere Geräte im selben WLAN/LAN nutzen Open WebUI einfach im Browser.
+All inference runs on the NVIDIA PC; other devices on the same Wi-Fi/LAN simply open Open WebUI in their browser.
 
-1. **`start.bat`** auf dem NVIDIA-PC starten – die passende Netzwerk-URL (z. B. `http://192.168.178.42:3000`) wird direkt im Startfenster angezeigt.
-2. **Windows-Firewall einmalig freigeben:**
-   * **Automatisch:** Beim ersten Start im Windows-Firewall-Popup den Haken bei **„Private Netzwerke“** lassen und **„Zugriff zulassen“** klicken.
-   * **Manuell** *(falls kein Popup erscheint – PowerShell als Administrator)*:
+1. Run **`start.bat`** on the NVIDIA PC — the launcher automatically detects and displays your LAN URL (e.g., `http://192.168.178.42:3000`).
+2. **Allow port 3000 through Windows Firewall (one-time):**
+   * **Automatic:** When the Windows Firewall prompt appears on first launch, keep **Private networks** checked and click **Allow access**.
+   * **Manual** *(if no popup appears — run in an elevated PowerShell)*:
      ```powershell
      New-NetFirewallRule -DisplayName "Open WebUI (LAN)" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
      ```
-   * Prüfen, dass das WLAN/LAN unter *Windows-Einstellungen → Netzwerk und Internet* als **„Privates Netzwerk“** eingestuft ist.
-3. Angezeigte URL (`http://<PC-IP>:3000`) auf Tablet, Smartphone oder Laptop im Browser öffnen.
+   * Make sure your Wi-Fi/Ethernet network profile is set to **Private** under *Windows Settings → Network & internet*.
+3. Open the displayed URL (`http://<PC-IP>:3000`) on your tablet, phone, or laptop.
 
-### Tipps für den Heimnetz-Betrieb
-* **Feste IP:** Im Router (z. B. Fritz!Box) für den NVIDIA-PC *„Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“* aktivieren, damit Lesezeichen dauerhaft gültig bleiben.
-* **Ohne Firewall-Freigabe:** Alternativ lässt sich ein kostenloses Mesh-VPN wie **Tailscale** auf PC und Tablet nutzen.
-* **Sicherheit:** Strata bleibt strikt auf `127.0.0.1:8080` gebunden und ist aus dem Netzwerk nicht direkt erreichbar.
-* **HTTP-Hinweis:** Chat, Bild-Upload und PDF-Wissensdatenbanken funktionieren über `http://` problemlos. Nur Mikrofon-Spracheingabe wird von Browsern auf fremden Geräten meist erst über `https://` erlaubt.
+### LAN Tips
+* **Static Local IP:** Configure a DHCP reservation in your router for the NVIDIA PC so bookmarks on other devices stay valid.
+* **Without Firewall / Admin Rights:** Alternatively, install a free mesh VPN like **Tailscale** on your PC and client devices.
+* **Security:** Strata remains bound strictly to `127.0.0.1:8080` and is not directly reachable from the network.
+* **HTTP Note:** Chat, image uploads, and PDF knowledge bases work over `http://`. Browser microphone voice input on remote devices typically requires `https://`.
 
 ---
 
-## Konfiguration (`config.env`)
+## Configuration (`config.env`)
 
-`install.bat` erstellt eine zentrale `config.env` im Zielordner. Daten-, Cache- und Temp-Pfade werden von `start.bat` immer automatisch relativ zum aktuellen Ordner gesetzt.
+`install.bat` generates a central `config.env` in the target folder. Data, cache, and temp paths are always resolved dynamically relative to the folder by `start.bat`.
 
 ```env
 STRATA_FAMILY=qwen36
@@ -110,29 +110,29 @@ PORT=3000
 HOST=0.0.0.0
 ```
 
-* **Mehrbenutzer-Modus / Login aktivieren:** Setze `WEBUI_AUTH=True` in `config.env` und starte neu.
-  * *Hinweis:* Beim späteren Zurückwechseln von `True` auf `False` muss `data\open-webui\webui.db` einmalig entfernt oder umbenannt werden, da `WEBUI_AUTH=False` nur bei einer frischen Datenbank ohne Nutzerkonten greift.
-* **Direkte API-Nutzung für externe Apps:** Lokale Tools (z. B. IDE-Plugins, Skripte) können Strata direkt unter `http://127.0.0.1:8080/v1` (OpenAI-API) oder `http://127.0.0.1:8080/v1/messages` (Anthropic-API) mit dem Key aus `STRATA_API_KEY` ansprechen – auch ohne Open WebUI.
+* **Enable Login / Multi-User Mode:** Set `WEBUI_AUTH=True` in `config.env` and restart.
+  * *Note:* When switching back from `True` to `False`, delete or rename `data\open-webui\webui.db` once, as `WEBUI_AUTH=False` only takes effect on a fresh database with no existing user accounts.
+* **Direct API Access for External Apps:** Local tools (IDE plugins, scripts, etc.) can call Strata directly at `http://127.0.0.1:8080/v1` (OpenAI API) or `http://127.0.0.1:8080/v1/messages` (Anthropic API) using `STRATA_API_KEY`, even when Open WebUI is not running.
 
 ---
 
-## Wartung, Verschieben & Praxis-Tipps
+## Moving, Updating & Tips
 
-* **Ordner verschieben:** Du kannst den gesamten Zielordner jederzeit auf ein anderes Laufwerk oder in einen anderen Pfad verschieben. `start.bat` erkennt die Verschiebung automatisch und passt `open-webui-venv\pyvenv.cfg` selbstständig an.
-* **Reparatur / Update:** Führe `install.bat` einfach erneut auf demselben Zielordner aus. Eine vorhandene `config.env` bleibt dabei unangetastet und bereits geladene Modelle werden weiterverwendet.
-* **Deinstallation:** Einfach den Zielordner löschen – es verbleiben keine globalen Python-Pakete, Docker-Images oder Caches.
-* **Schnellere Reaktionszeit in Open WebUI:** Unter *Admin-Panel → Einstellungen → Oberfläche (Interface)* lässt sich die automatische Generierung von Chat-Titeln, Tags und Folgefragen deaktivieren, um kurze Wartezeiten zwischen Antworten zu vermeiden.
-* **Eingebaute Strata-UI (`http://localhost:8080`):** Falls ein API-Key abgefragt wird, unter *About → Settings* den Wert von `STRATA_API_KEY` aus `config.env` eintragen.
+* **Moving the Folder:** You can move the entire folder to any other drive or path at any time. `start.bat` detects the move automatically and updates `open-webui-venv\pyvenv.cfg` to match the new location.
+* **Repair / Update:** Re-run `install.bat` on the same target folder. Your existing `config.env` is preserved and already downloaded models are reused.
+* **Uninstall:** Simply delete the folder — no global Python packages, Docker images, or caches are left behind.
+* **Faster Responses in Open WebUI:** Under *Admin Panel → Settings → Interface*, you can disable automatic generation of chat titles, tags, and follow-up suggestions to eliminate brief pauses between replies.
+* **Built-in Strata UI (`http://localhost:8080`):** If prompted for an API key, enter the `STRATA_API_KEY` value from `config.env` under *About → Settings*.
 
 ---
 
-## Ordnerstruktur im Repository
+## Repository Structure
 
 ```text
 localai/
-├── install.bat                      # Portabler 6-Schritt-Installer
-├── start.bat                        # Launcher für Strata + Open WebUI mit Auto-Repair & Cleanup
-├── README.md                        # Diese Dokumentation
-├── projektkontext_f_r_antigravity.md # Technischer Projektkontext & Architektur-Notizen
-└── .gitattributes                   # Erzwingt CRLF-Zeilenumbrüche für Windows-Batchdateien
+├── install.bat                      # Portable 6-step Windows installer
+├── start.bat                        # Launcher for Strata + Open WebUI with auto-repair & cleanup
+├── README.md                        # Documentation
+├── projektkontext_f_r_antigravity.md # Technical project context & architecture notes
+└── .gitattributes                   # Enforces CRLF line endings for Windows batch files
 ```
