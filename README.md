@@ -10,6 +10,7 @@ All downloads, Python runtimes, LLM weights, caches (`uv`, `pip`, `huggingface`,
 
 | Component | Address / Port | Purpose |
 | :--- | :--- | :--- |
+| **LocalAI Control Center** | `http://127.0.0.1:8888` *(local only)* | Zero-dependency WebUI launcher (`launcher.bat`) to start/stop/configure Strata, Open WebUI, and custom apps with hidden terminals, live logs, hardware telemetry, and TTFT/tok/s speed tests. |
 | **[Strata](https://github.com/Niko1221/Strata)** | `http://127.0.0.1:8080` *(local only)* | Local GPU/CPU inference engine exposing OpenAI- (`/v1`) and Anthropic-compatible (`/v1/messages`) APIs. |
 | **[Open WebUI](https://github.com/open-webui/open-webui)** | `http://0.0.0.0:3000` *(local & LAN)* | Modern chat web UI with RAG/knowledge bases, image uploads, presets, and access from tablets, phones, or laptops on your local network. |
 | **[uv](https://github.com/astral-sh/uv)** | `bin\uv.exe` *(auto-downloaded)* | Portable Python 3.12 manager powering the isolated, relocatable Open WebUI virtual environment (`open-webui-venv`). |
@@ -65,15 +66,22 @@ All downloads, Python runtimes, LLM weights, caches (`uv`, `pip`, `huggingface`,
 
 ## Starting & Stopping
 
-### Starting
+### Option A: LocalAI Control Center WebUI (Recommended — Hidden Terminals)
+Double-click **`launcher.bat`** to open the built-in Control Center at **`http://localhost:8888`** with **zero visible terminal windows**:
+
+* **Start / Stop / Configure** Strata, Open WebUI, and your own apps with one click.
+* **Live Status & Telemetry:** GPU VRAM, utilization, temperature, system RAM, available & active models, and direct links to every Web UI (including your LAN URL).
+* **Performance Metrics:** Built-in 1-click **Speed Test** measuring exact **Time-to-First-Token (TTFT)**, **decode tokens/sec**, and **prompt tokens/sec**, plus benchmark history.
+* **Extensible Custom Apps (`apps.json`):** Pre-configured templates for **DocScan** and **PicScan** — add, edit, start, stop, view logs, and open the Web UI of any local app right from the dashboard.
+* **Live In-Browser Logs:** Inspect stdout/stderr of any hidden service directly in the **Live Logs** tab.
+* **Clean Shutdown:** Click **Shut Down** in the header to stop all managed services and close the Control Center.
+
+### Option B: Classic Console Launcher (`start.bat`)
 1. Double-click **`start.bat`** inside the installation folder.
 2. Strata launches in a separate console window (`Strata KI-Server`, without opening its own browser tab) and loads the model into RAM/VRAM *(~1–3 minutes)*.
 3. Once Strata's `/health` endpoint responds, Open WebUI starts and automatically opens your browser at **`http://localhost:3000`**.
 4. Passwordless single-user mode (`WEBUI_AUTH=False`) is enabled by default — you land straight in the chat without registration or login.
-
-### Stopping
-* Press **`Ctrl+C`** in the main console window *(the Windows `Terminate batch job (Y/N)?` prompt can be answered with either `Y` or `N`)*.
-* Open WebUI, the Strata instance started by `start.bat` (tracked by PID), and any temporary `tmp\open-webui-*` directories are always shut down and cleaned up cleanly.
+5. **Stopping:** Press **`Ctrl+C`** in the main console window *(the Windows `Terminate batch job (Y/N)?` prompt can be answered with either `Y` or `N`)*. Open WebUI, the Strata instance started by `start.bat`, and any temporary `tmp\open-webui-*` directories are always shut down and cleaned up cleanly.
 
 ---
 
@@ -149,8 +157,13 @@ To upgrade an existing portable folder, copy the latest `install.bat` and `start
 
 ```text
 localai/
-├── install.bat                      # Portable 6-step Windows installer
-├── start.bat                        # Launcher for Strata + Open WebUI with auto-repair & cleanup
+├── install.bat                      # Portable 6-step Windows installer & 3-mode upgrader
+├── launcher.bat                     # Windowless 1-click launcher for the Control Center WebUI
+├── start.bat                        # Classic CLI launcher for Strata + Open WebUI
+├── launcher/
+│   ├── server.py                    # Zero-dependency Python stdlib backend & process manager
+│   └── index.html                   # 100% offline dark-mode Control Center UI
+├── apps.example.json                # Extensible app registry templates (DocScan, PicScan)
 ├── README.md                        # Documentation
 ├── projektkontext_f_r_antigravity.md # Technical project context & architecture notes
 └── .gitattributes                   # Enforces CRLF line endings for Windows batch files

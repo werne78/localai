@@ -618,10 +618,19 @@ if exist "!INSTALL_DIR!\config.env" (
     ) > "!INSTALL_DIR!\config.env"
 )
 
-:: Falls start.bat / README.md im Installer-Ordner liegen, in Zielordner kopieren
+:: Falls start.bat / launcher.bat / launcher\ / README.md im Installer-Ordner liegen, in Zielordner kopieren
 if /i not "!INSTALL_DIR!"=="%SCRIPT_DIR%" (
     if exist "%SCRIPT_DIR%\start.bat" (
         copy /y "%SCRIPT_DIR%\start.bat" "!INSTALL_DIR!\start.bat" >nul
+    )
+    if exist "%SCRIPT_DIR%\launcher.bat" (
+        copy /y "%SCRIPT_DIR%\launcher.bat" "!INSTALL_DIR!\launcher.bat" >nul
+    )
+    if exist "%SCRIPT_DIR%\apps.example.json" (
+        copy /y "%SCRIPT_DIR%\apps.example.json" "!INSTALL_DIR!\apps.example.json" >nul
+    )
+    if exist "%SCRIPT_DIR%\launcher" (
+        xcopy /e /i /y "%SCRIPT_DIR%\launcher" "!INSTALL_DIR!\launcher" >nul
     )
     if exist "%SCRIPT_DIR%\README.md" (
         copy /y "%SCRIPT_DIR%\README.md" "!INSTALL_DIR!\README.md" >nul
