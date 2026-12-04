@@ -123,10 +123,22 @@ HOST=0.0.0.0
 
 ---
 
-## Moving, Updating & Tips
+## Upgrading, Moving & Tips
 
+### Upgrading Strata, Models, or Open WebUI (Preserving Chats & Settings)
+All chats, RAG knowledge bases, and presets live in `data\open-webui\` and are **100% independent** of Strata and the active model.
+
+To upgrade an existing portable folder, copy the latest `install.bat` and `start.bat` into your folder, stop `start.bat`, and run **`install.bat`** on the same folder. It automatically detects the existing installation and offers three upgrade modes *(also scriptable via CLI flags)*:
+
+1. **Full Upgrade (`--update-strata`)**: Backs up `strata` → `strata_backup`, downloads the latest Strata, installs the recommended model for your hardware, backs up `data\open-webui\webui.db` → `data\backups\webui-YYYYMMDD-HHMMSS.db`, upgrades Open WebUI, and updates **only** `STRATA_FAMILY`, `STRATA_MODEL`, and `STRATA_CONTEXT` in `config.env` *(keeping `WEBUI_AUTH`, `PORT`, `HOST`, and API keys untouched)*.
+2. **Switch / Update Model Only (`--update-model`)**: Keeps your existing Strata & Open WebUI, installs the recommended model, and updates the `STRATA_*` entries in `config.env`.
+3. **Update Open WebUI Only (`--update-webui`)**: Backs up `webui.db` and upgrades Open WebUI in ~1 minute without touching Strata or models.
+
+* **Reclaiming Disk Space:** After a Full Upgrade, verify that `start.bat` runs cleanly, then delete `strata_backup` (and any old `models--*` folders inside `cache\huggingface\hub`).
+* **Seamless Model Continuity in Open WebUI:** Past chats remain readable after any model change — simply pick the new model in the top dropdown to continue a conversation. For zero-friction upgrades across future models, create a single custom alias under *Workspace → Models* (e.g., `Local AI`) with your system prompt and RAG collections, and just point it to the new base model after an upgrade.
+
+### Moving & Uninstalling
 * **Moving the Folder:** You can move the entire folder to any other drive or path at any time. `start.bat` detects the move automatically and updates `open-webui-venv\pyvenv.cfg` to match the new location.
-* **Repair / Update:** Re-run `install.bat` on the same target folder. Your existing `config.env` is preserved and already downloaded models are reused.
 * **Uninstall:** Simply delete the folder — no global Python packages, Docker images, or caches are left behind.
 * **Faster Responses in Open WebUI:** Under *Admin Panel → Settings → Interface*, you can disable automatic generation of chat titles, tags, and follow-up suggestions to eliminate brief pauses between replies.
 * **Built-in Strata UI (`http://localhost:8080`):** If prompted for an API key, enter the `STRATA_API_KEY` value from `config.env` under *About → Settings*.

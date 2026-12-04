@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
-title Lokales KI-Paket - Portable Installation
+title Lokales KI-Paket - Portable Installation & Upgrade
 
 :: Konfigurierbare Quellen/Versionen (standardmaessig neueste Version)
 set "STRATA_ZIP_URL=https://github.com/Niko1221/Strata/archive/refs/heads/main.zip"
@@ -12,7 +12,7 @@ set "SCRIPT_DIR=%~dp0"
 if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 
 echo ========================================================================
-echo   LOKALES KI-PAKET (Strata + Open WebUI) - PORTABLE INSTALLATION
+echo   LOKALES KI-PAKET (Strata + Open WebUI) - INSTALLATION ^& UPGRADE
 echo ========================================================================
 echo.
 echo   Alle Downloads, Python-Umgebungen, Modelle und Konfigurationen werden
@@ -23,6 +23,7 @@ echo.
 :: ZIELORDNER KONFIGURIEREN (Parameter oder Eingabe, Default = Installer-Ort)
 :: ------------------------------------------------------------------------
 set "INSTALL_DIR=%~1"
+set "CLI_MODE=%~2"
 if "!INSTALL_DIR!"=="" (
     echo   Standard-Zielordner: %SCRIPT_DIR%
     set /p "INSTALL_DIR=  Zielordner eingeben [Enter fuer Standard]: "
@@ -36,7 +37,6 @@ if "!INSTALL_DIR:~-1!"=="\" set "INSTALL_DIR=!INSTALL_DIR:~0,-1!"
 
 echo.
 echo   [OK] Zielordner festgelegt auf: !INSTALL_DIR!
-echo   -^> Als Naechstes: Ordnerstruktur anlegen und Voraussetzungen pruefen.
 echo ========================================================================
 echo.
 
@@ -52,6 +52,7 @@ mkdir "!INSTALL_DIR!\cache\torch" 2>nul
 mkdir "!INSTALL_DIR!\cache\sentence-transformers" 2>nul
 mkdir "!INSTALL_DIR!\cache\tiktoken" 2>nul
 mkdir "!INSTALL_DIR!\data\open-webui" 2>nul
+mkdir "!INSTALL_DIR!\data\backups" 2>nul
 mkdir "!INSTALL_DIR!\tmp" 2>nul
 
 if not exist "!INSTALL_DIR!\tmp" (
@@ -79,6 +80,65 @@ set "DATA_DIR=!INSTALL_DIR!\data\open-webui"
 set "TMPDIR=!INSTALL_DIR!\tmp"
 set "TEMP=!INSTALL_DIR!\tmp"
 set "TMP=!INSTALL_DIR!\tmp"
+
+:: ------------------------------------------------------------------------
+:: BESTEHENDE INSTALLATION ERKENNEN & UPGRADE-MODUS WAEHLEN
+:: ------------------------------------------------------------------------
+set "INSTALL_MODE=FRESH"
+set "HAS_STRATA_BACKUP=0"
+
+if exist "!INSTALL_DIR!\strata\START-HERE.bat" if exist "!INSTALL_DIR!\config.env" (
+    if /i "!CLI_MODE!"=="--update-strata" (
+        set "INSTALL_MODE=UPGRADE_FULL"
+    ) else if /i "!CLI_MODE!"=="--update-model" (
+        set "INSTALL_MODE=UPGRADE_MODEL"
+    ) else if /i "!CLI_MODE!"=="--update-webui" (
+        set "INSTALL_MODE=UPGRADE_WEBUI"
+    ) else (
+        echo ========================================================================
+        echo   BESTEHENDE INSTALLATION ERKANNT
+        echo ========================================================================
+        echo   Deine Chats ^(data\open-webui^) und persoenlichen Einstellungen
+        echo   ^(config.env^) bleiben in jedem Modus vollstaendig erhalten.
+        echo.
+        echo   [1] Voll-Upgrade: Neuestes Strata + empfohlenes Modell + Open WebUI
+        echo       ^(Sichert alten "strata"-Ordner vorab als "strata_backup"^)
+        echo   [2] Nur Modell aktualisieren / wechseln ^(behaelt aktuelles Strata^)
+        echo   [3] Nur Open WebUI aktualisieren ^(schnell, inkl. Datenbank-Backup^)
+        echo   [4] Abbrechen
+        echo.
+        set "UPGRADE_CHOICE="
+        set /p "UPGRADE_CHOICE=  Auswahl [1-4, Enter fuer 1]: "
+        if "!UPGRADE_CHOICE!"=="" set "UPGRADE_CHOICE=1"
+        if "!UPGRADE_CHOICE!"=="1" (
+            set "INSTALL_MODE=UPGRADE_FULL"
+        ) else if "!UPGRADE_CHOICE!"=="2" (
+            set "INSTALL_MODE=UPGRADE_MODEL"
+        ) else if "!UPGRADE_CHOICE!"=="3" (
+            set "INSTALL_MODE=UPGRADE_WEBUI"
+        ) else (
+            echo.
+            echo [INFO] Vorgang abgebrochen. Es wurden keine Dateien veraendert.
+            echo.
+            pause
+            exit /b 0
+        )
+        echo.
+    )
+
+    :: Pruefen, ob Strata aktuell laeuft (sonst kann strata-Ordner nicht getauscht werden)
+    curl -sf http://127.0.0.1:8080/health >nul 2>&1
+    if not errorlevel 1 (
+        echo [FEHLER] Strata laeuft aktuell noch im Hintergrund ^(Port 8080^).
+        echo.
+        echo [LOESUNG]
+        echo   Bitte beende zuerst "start.bat" ^(Strg+C^) und das Strata-Fenster,
+        echo   und starte "install.bat" danach erneut.
+        echo.
+        pause
+        exit /b 1
+    )
+)
 
 :: uv.exe kopieren oder automatisch herunterladen, falls nicht vorhanden
 if exist "%SCRIPT_DIR%\bin\uv.exe" (
@@ -112,6 +172,9 @@ if not exist "!INSTALL_DIR!\bin\uv.exe" (
     echo   [OK] uv.exe erfolgreich bereitgestellt.
     echo.
 )
+
+:: Schnellpfad: Nur Open WebUI aktualisieren
+if "!INSTALL_MODE!"=="UPGRADE_WEBUI" goto STEP_WEBUI
 
 :: ------------------------------------------------------------------------
 :: SCHRITT 1/6: NVIDIA-Treiber & GPU pruefen (bei Multi-GPU: meister VRAM)
@@ -368,15 +431,35 @@ if errorlevel 1 (
 ) else (
     echo   [OK] Visual C++ Redistributable ist bereits vorhanden.
 )
-echo   -^> Als Naechstes: Herunterladen von Strata und dem KI-Modell (!STRATA_MODEL!).
+echo   -^> Als Naechstes: Einrichten von Strata und dem KI-Modell (!STRATA_MODEL!).
 echo.
 
 :: ------------------------------------------------------------------------
-:: SCHRITT 5/6: Strata & KI-Modell in den Zielordner laden
+:: SCHRITT 5/6: Strata & KI-Modell in den Zielordner laden / aktualisieren
 :: ------------------------------------------------------------------------
 echo [Schritt 5/6] Richte Strata-Engine und KI-Modell im Zielordner ein...
 echo   -^> Hinweis: Der Modell-Download kann je nach Internetleitung 15-60 Min. dauern.
 echo      Bitte dieses Fenster nicht schliessen!
+
+:: Bei Voll-Upgrade: bisherigen strata-Ordner sicher nach strata_backup verschieben
+if "!INSTALL_MODE!"=="UPGRADE_FULL" if exist "!INSTALL_DIR!\strata" (
+    echo   -^> Aktuell: Sichere bestehenden "strata"-Ordner nach "strata_backup"...
+    if exist "!INSTALL_DIR!\strata_backup" rd /s /q "!INSTALL_DIR!\strata_backup" 2>nul
+    ren "!INSTALL_DIR!\strata" strata_backup
+    if errorlevel 1 (
+        echo.
+        echo [FEHLER] Der bestehende Ordner "strata" konnte nicht gesichert werden.
+        echo.
+        echo [LOESUNG]
+        echo   Schliesse alle Programme/Fenster, die auf "!INSTALL_DIR!\strata" zugreifen,
+        echo   und starte "install.bat" erneut.
+        echo.
+        pause
+        exit /b 1
+    )
+    set "HAS_STRATA_BACKUP=1"
+    echo   [OK] Alter "strata"-Ordner gesichert unter: !INSTALL_DIR!\strata_backup
+)
 
 if not exist "!INSTALL_DIR!\strata\START-HERE.bat" (
     echo   -^> Aktuell: Lade Strata-Quellpaket in "!INSTALL_DIR!\tmp\strata.zip"...
@@ -387,6 +470,9 @@ if not exist "!INSTALL_DIR!\strata\START-HERE.bat" (
         echo.
         echo [LOESUNG]
         echo   Pruefe deine Internetverbindung ^(Firewall/VPN^) und starte "install.bat" erneut.
+        if "!HAS_STRATA_BACKUP!"=="1" (
+            echo   Deine vorherige Version liegt weiterhin sicher in "strata_backup".
+        )
         echo.
         pause
         exit /b 1
@@ -443,6 +529,9 @@ if errorlevel 1 (
     echo [LOESUNG]
     echo   Pruefe Internetverbindung und Speicherplatz und starte "install.bat" erneut.
     echo   Bereits geladene Dateien im Zielordner werden dabei weiterverwendet.
+    if "!HAS_STRATA_BACKUP!"=="1" (
+        echo   Hinweis: Deine vorherige Strata-Installation liegt weiterhin in "strata_backup".
+    )
     echo.
     pause
     exit /b 1
@@ -450,29 +539,42 @@ if errorlevel 1 (
 popd
 
 echo   [OK] Strata und das Modell !STRATA_MODEL! sind fertig eingerichtet.
-echo   -^> Als Naechstes: Portable Installation von Open WebUI (Python 3.12).
 echo.
 
-:: ------------------------------------------------------------------------
-:: SCHRITT 6/6: Open WebUI (isoliert & verschiebbar mit Python 3.12) & config.env
-:: ------------------------------------------------------------------------
-echo [Schritt 6/6] Installiere Open WebUI (Chat-Oberflaeche) im Zielordner...
-echo   -^> Aktuell: Lade Python 3.12 in "!INSTALL_DIR!\cache\uv-python" und erstelle venv...
+:: Bei Nur-Modell-Upgrade: config.env gezielt aktualisieren und Open WebUI ueberspringen
+if "!INSTALL_MODE!"=="UPGRADE_MODEL" goto STEP_CONFIG
 
-"!INSTALL_DIR!\bin\uv.exe" venv "!INSTALL_DIR!\open-webui-venv" --python 3.12 --relocatable
-if errorlevel 1 (
-    echo.
-    echo [FEHLER] Python-3.12-Umgebung fuer Open WebUI konnte nicht erstellt werden.
-    echo.
-    echo [LOESUNG]
-    echo   Pruefe Internetverbindung und ob ein Antivirenprogramm "uv.exe" blockiert.
-    echo.
-    pause
-    exit /b 1
+:: ------------------------------------------------------------------------
+:: SCHRITT 6/6: Open WebUI (isoliert & verschiebbar mit Python 3.12) & Backup
+:: ------------------------------------------------------------------------
+:STEP_WEBUI
+echo [Schritt 6/6] Richte Open WebUI (Chat-Oberflaeche) im Zielordner ein...
+
+:: Bestehende Chat-Datenbank vor Open-WebUI-Upgrade automatisch sichern
+if exist "!INSTALL_DIR!\data\open-webui\webui.db" (
+    mkdir "!INSTALL_DIR!\data\backups" 2>nul
+    for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd-HHmmss'"`) do set "BACKUP_TS=%%T"
+    copy /y "!INSTALL_DIR!\data\open-webui\webui.db" "!INSTALL_DIR!\data\backups\webui-!BACKUP_TS!.db" >nul
+    echo   [OK] Chat-Datenbank vor Upgrade gesichert: data\backups\webui-!BACKUP_TS!.db
 )
 
-echo   -^> Aktuell: Installiere Open WebUI Pakete (dauert ca. 2-5 Minuten)...
-"!INSTALL_DIR!\bin\uv.exe" pip install --python "!INSTALL_DIR!\open-webui-venv\Scripts\python.exe" "!OPEN_WEBUI_PKG!"
+if not exist "!INSTALL_DIR!\open-webui-venv\Scripts\python.exe" (
+    echo   -^> Aktuell: Lade Python 3.12 in "!INSTALL_DIR!\cache\uv-python" und erstelle venv...
+    "!INSTALL_DIR!\bin\uv.exe" venv "!INSTALL_DIR!\open-webui-venv" --python 3.12 --relocatable
+    if errorlevel 1 (
+        echo.
+        echo [FEHLER] Python-3.12-Umgebung fuer Open WebUI konnte nicht erstellt werden.
+        echo.
+        echo [LOESUNG]
+        echo   Pruefe Internetverbindung und ob ein Antivirenprogramm "uv.exe" blockiert.
+        echo.
+        pause
+        exit /b 1
+    )
+)
+
+echo   -^> Aktuell: Installiere / aktualisiere Open WebUI Pakete (dauert ca. 1-5 Minuten)...
+"!INSTALL_DIR!\bin\uv.exe" pip install --upgrade --python "!INSTALL_DIR!\open-webui-venv\Scripts\python.exe" "!OPEN_WEBUI_PKG!"
 if errorlevel 1 (
     echo.
     echo [FEHLER] Installation von Open WebUI fehlgeschlagen.
@@ -485,8 +587,18 @@ if errorlevel 1 (
     exit /b 1
 )
 
+:: ------------------------------------------------------------------------
+:: CONFIG.ENV SCHREIBEN ODER GEZIELT AKTUALISIEREN (STRATA_* KEYS)
+:: ------------------------------------------------------------------------
+:STEP_CONFIG
 if exist "!INSTALL_DIR!\config.env" (
-    echo   [INFO] Bestehende config.env gefunden - persoenliche Einstellungen bleiben erhalten.
+    if not "!INSTALL_MODE!"=="UPGRADE_WEBUI" (
+        echo   -^> Aktuell: Aktualisiere Modell-Eintraege in config.env ^(persoenliche Settings bleiben erhalten^)...
+        powershell -NoProfile -Command "$p = [System.IO.Path]::Combine($env:INSTALL_DIR, 'config.env'); $lines = [System.IO.File]::ReadAllLines($p); $updates = @{ 'STRATA_FAMILY' = $env:STRATA_FAMILY; 'STRATA_MODEL' = $env:STRATA_MODEL; 'STRATA_CONTEXT' = $env:STRATA_CONTEXT }; $seen = @{}; $out = @(); foreach ($l in $lines) { $matched = $false; foreach ($k in $updates.Keys) { if ($l -match ('^' + $k + '=')) { $seen[$k] = $true; $matched = $true; $out += ($k + '=' + $updates[$k]); break } }; if (-not $matched) { $out += $l } }; foreach ($k in $updates.Keys) { if (-not $seen.ContainsKey($k)) { $out += ($k + '=' + $updates[$k]) } }; $utf8NoBom = New-Object System.Text.UTF8Encoding($false); [System.IO.File]::WriteAllLines($p, $out, $utf8NoBom)"
+        echo   [OK] config.env aktualisiert ^(WEBUI_AUTH, PORT, API-Keys unveraendert^).
+    ) else (
+        echo   [OK] Bestehende config.env bleibt unveraendert.
+    )
 ) else (
     echo   -^> Aktuell: Schreibe portable Konfigurationsdatei ^(!INSTALL_DIR!\config.env^)...
     (
@@ -516,23 +628,36 @@ if /i not "!INSTALL_DIR!"=="%SCRIPT_DIR%" (
     )
 )
 
-echo   [OK] Open WebUI und portable Konfiguration erfolgreich eingerichtet.
+echo   [OK] Vorgang abgeschlossen.
 echo.
 
 :: ------------------------------------------------------------------------
 :: ABSCHLUSS & ZUSAMMENFASSUNG
 :: ------------------------------------------------------------------------
 echo ========================================================================
-echo   INSTALLATION ERFOLGREICH ABGESCHLOSSEN!
+if "!INSTALL_MODE!"=="FRESH" (
+    echo   INSTALLATION ERFOLGREICH ABGESCHLOSSEN!
+) else (
+    echo   UPGRADE ERFOLGREICH ABGESCHLOSSEN!
+)
 echo ========================================================================
 echo.
 echo   Zusammenfassung deines portablen Setups:
 echo   - Zielordner:      !INSTALL_DIR!
-echo   - Grafikkarte:     !GPU_NAME! (!VRAM_MB! MB VRAM)
-echo   - Arbeitsspeicher: !RAM_GB! GB RAM
-echo   - KI-Modell:       !MODEL_DESC!
+if not "!INSTALL_MODE!"=="UPGRADE_WEBUI" (
+    echo   - Grafikkarte:     !GPU_NAME! ^(!VRAM_MB! MB VRAM^)
+    echo   - Arbeitsspeicher: !RAM_GB! GB RAM
+    echo   - KI-Modell:       !MODEL_DESC!
+)
 echo   - Backend:         Strata (nur lokal: 127.0.0.1:8080, ohne Browser)
 echo   - Oberflaeche:     Open WebUI (Port 3000, lokal & im Heimnetz, ohne Login)
+if "!HAS_STRATA_BACKUP!"=="1" (
+    echo.
+    echo   HINWEIS ZU SPEICHERPLATZ:
+    echo   Dein vorheriger Strata-Ordner wurde als "strata_backup" gesichert.
+    echo   Sobald "start.bat" erfolgreich laeuft, kannst du "strata_backup"
+    echo   ^(und alte Modelle in cache\huggingface\hub^) zum Freigeben von Platz loeschen.
+)
 echo.
 echo ------------------------------------------------------------------------
 echo   SO STARTEST DU JETZT ALLES ZUSAMMEN:
