@@ -19,9 +19,9 @@ All downloads, Python runtimes, LLM weights, caches (`uv`, `pip`, `huggingface`,
 ## System Requirements
 
 * **OS:** Windows 10 (version 1803 or newer) or Windows 11 (64-bit)
-* **GPU:** NVIDIA GPU with up-to-date drivers (e.g., RTX 4070 / 4080 / 5080)
-* **RAM:** At least **32 GB system RAM** (64 GB+ RAM automatically selects a larger 125B MoE model)
-* **Disk Space:** 45–80 GB free on the target drive (depending on the detected hardware profile)
+* **GPU:** NVIDIA GPU with at least **6 GB VRAM** and up-to-date drivers (e.g., RTX 3060 / 4060 / 4070 / 4080 / 4090 / 5080 / 5090)
+* **RAM:** At least **16 GB system RAM** (32 GB+ recommended; 64 GB+ enables larger builds and Q8 PLE table)
+* **Disk Space:** 40–65 GB free on the target drive (depending on the detected hardware profile)
 * **Internet Connection:** Required once for initial setup (100% offline afterwards)
 * **Visual C++ Redistributable (x64):** Automatically installed by `install.bat` if missing (via `winget`, with a direct Microsoft download fallback).
 
@@ -29,14 +29,21 @@ All downloads, Python runtimes, LLM weights, caches (`uv`, `pip`, `huggingface`,
 
 ## Automatic Hardware & Model Selection
 
-`install.bat` detects GPU VRAM (automatically picking the highest-VRAM GPU on multi-GPU systems) and system RAM, then selects the optimal model profile:
+`install.bat` detects GPU VRAM (automatically picking the highest-VRAM GPU on multi-GPU systems) and system RAM, then selects the recommended **Qwen4-35B-A3B** (`--family qwen4-35b-a3b`) Strata build (with Vision & MTP drafting):
 
-| System RAM | GPU / VRAM | Strata Family & Model | Context | Min. Free Space |
-| :--- | :--- | :--- | :--- | :--- |
-| **64 GB** (`>= 56 GB`) | `>= 15 GB` (e.g., RTX 4080/5080) | `qwen` / `IQ3_S` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 80 GB |
-| **64 GB** (`>= 56 GB`) | `< 15 GB` (e.g., RTX 4070) | `qwen` / `IQ3_XXS` *(Qwen3.8-Flash-Next 125B MoE)* | `32768` | 70 GB |
-| **32 GB** (`>= 28 GB`) | `>= 15 GB` (e.g., RTX 4080/5080) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `65536` | 45 GB |
-| **32 GB** (`>= 28 GB`) | `< 15 GB` (e.g., RTX 4070) | `qwen36` / `UD-Q4_K_XL` *(Qwen3.6-35B-A3B, Vision)* | `32768` | 45 GB |
+| System RAM | GPU / VRAM | Strata Build | Context | Min. Free Space | Mode / Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **64 GB+** (`>= 56 GB`) | **32 GB+** (`>= 30 GB`, e.g., RTX 5090 / Pro) | `Ultra` | `131072` (128K) | 65 GB | Full model in VRAM + PLE in RAM (highest quality) |
+| **64 GB+** (`>= 56 GB`) | **24 GB** (`>= 22 GB`, e.g., RTX 3090 / 4090) | `Balanced` | `131072` (128K) | 60 GB | Full model in VRAM + PLE in RAM |
+| **64 GB+** (`>= 56 GB`) | **16 GB** (`>= 15 GB`, e.g., RTX 4080 / 5080) | `Balanced` | `131072` (128K) | 60 GB | Hybrid 16 GB VRAM + 64 GB RAM |
+| **64 GB+** (`>= 56 GB`) | **6–12 GB** (`< 15 GB`, e.g., RTX 3060 / 4060 / 4070) | `Compact` | `131072` (128K) | 40 GB | Fast hybrid VRAM + RAM, 128K context |
+| **32 GB** (`>= 28 GB`) | **32 GB+** (`>= 30 GB`, e.g., RTX 5090 / Pro) | `Ultra` | `131072` (128K) | 55 GB | Full model in VRAM + PLE-Q4 in RAM |
+| **32 GB** (`>= 28 GB`) | **24 GB** (`>= 22 GB`, e.g., RTX 3090 / 4090) | `Balanced` | `131072` (128K) | 50 GB | Full model in VRAM + PLE-Q4 in RAM |
+| **32 GB** (`>= 28 GB`) | **16 GB** (`>= 15 GB`, e.g., RTX 4080 / 5080) | `Compact` | `131072` (128K) | 40 GB | Full model in VRAM + PLE-Q4 in RAM |
+| **32 GB** (`>= 28 GB`) | **12 GB** (`>= 11 GB`, e.g., RTX 4070 / 5070) | `Compact` | `65536` (64K) | 40 GB | Fast hybrid VRAM + RAM, 64K context |
+| **32 GB** (`>= 28 GB`) | **6–10 GB** (`>= 5.5 GB`, e.g., RTX 3060 / 4060) | `Compact` | `32768` (32K) | 40 GB | Elastic hybrid VRAM + RAM, 32K context |
+| **16 GB** (`>= 14 GB`) | **16 GB+** (`>= 15 GB`, e.g., RTX 4080 / 4090 / 5080) | `Compact` | `65536` (64K) | 40 GB | Model in VRAM, PLE-Q4 streamed from RAM/SSD |
+| **16 GB** (`>= 14 GB`) | **6–12 GB** (`>= 5.5 GB`, e.g., RTX 3060 / 4060 / 4070) | `Compact` | `32768` (32K) | 40 GB | Elastic VRAM + RAM + SSD tiering, 32K context |
 
 ---
 
@@ -97,9 +104,9 @@ All inference runs on the NVIDIA PC; other devices on the same Wi-Fi/LAN simply 
 `install.bat` generates a central `config.env` in the target folder. Data, cache, and temp paths are always resolved dynamically relative to the folder by `start.bat`.
 
 ```env
-STRATA_FAMILY=qwen36
-STRATA_MODEL=UD-Q4_K_XL
-STRATA_CONTEXT=32768
+STRATA_FAMILY=qwen4-35b-a3b
+STRATA_MODEL=Compact
+STRATA_CONTEXT=65536
 STRATA_PORT=8080
 STRATA_API_KEY=sk-strata-lokal-geheim
 OPENAI_API_BASE_URL=http://127.0.0.1:8080/v1

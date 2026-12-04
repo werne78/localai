@@ -189,40 +189,95 @@ if "!RAM_GB!"=="" (
 
 echo   [OK] Erkannter Arbeitsspeicher: !RAM_GB! GB RAM
 
+if !VRAM_MB! LSS 5500 (
+    echo.
+    echo [FEHLER] Zu wenig Grafikspeicher erkannt ^(!VRAM_MB! MB VRAM^).
+    echo.
+    echo [LOESUNG]
+    echo   Dieses Paket benoetigt eine NVIDIA-Grafikkarte mit mindestens 6 GB VRAM.
+    echo.
+    pause
+    exit /b 1
+)
+
 if !RAM_GB! GEQ 56 (
-    if !VRAM_MB! GEQ 15000 (
-        set "STRATA_FAMILY=qwen"
-        set "STRATA_MODEL=IQ3_S"
-        set "STRATA_CONTEXT=32768"
-        set "MIN_GB=80"
-        set "MODEL_DESC=Qwen3.8-Flash-Next - 125B MoE, IQ3_S - hoechste Qualitaet"
+    if !VRAM_MB! GEQ 30000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Ultra"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=65"
+        set "MODEL_DESC=Qwen4-35B-A3B - Ultra - hoechste Qualitaet, 128K Kontext, Vision"
+    ) else if !VRAM_MB! GEQ 22000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Balanced"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=60"
+        set "MODEL_DESC=Qwen4-35B-A3B - Balanced - 24 GB VRAM, 128K Kontext, Vision"
+    ) else if !VRAM_MB! GEQ 15000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Balanced"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=60"
+        set "MODEL_DESC=Qwen4-35B-A3B - Balanced - Hybrid 16 GB VRAM + 64 GB RAM, 128K Kontext, Vision"
     ) else (
-        set "STRATA_FAMILY=qwen"
-        set "STRATA_MODEL=IQ3_XXS"
-        set "STRATA_CONTEXT=32768"
-        set "MIN_GB=70"
-        set "MODEL_DESC=Qwen3.8-Flash-Next - 125B MoE, IQ3_XXS - optimiert fuer 12 GB VRAM"
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - schnell, 128K Kontext, Vision"
     )
 ) else if !RAM_GB! GEQ 28 (
-    if !VRAM_MB! GEQ 15000 (
-        set "STRATA_FAMILY=qwen36"
-        set "STRATA_MODEL=UD-Q4_K_XL"
+    if !VRAM_MB! GEQ 30000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Ultra"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=55"
+        set "MODEL_DESC=Qwen4-35B-A3B - Ultra - 32 GB+ VRAM, 128K Kontext, Vision"
+    ) else if !VRAM_MB! GEQ 22000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Balanced"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=50"
+        set "MODEL_DESC=Qwen4-35B-A3B - Balanced - 24 GB VRAM, 128K Kontext, Vision"
+    ) else if !VRAM_MB! GEQ 15000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
+        set "STRATA_CONTEXT=131072"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - 16 GB VRAM, 128K Kontext, Vision"
+    ) else if !VRAM_MB! GEQ 11000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
         set "STRATA_CONTEXT=65536"
-        set "MIN_GB=45"
-        set "MODEL_DESC=Qwen3.6-35B-A3B - UD-Q4_K_XL - schnell, 64K Kontext, Vision"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - 12 GB VRAM, 64K Kontext, Vision"
     ) else (
-        set "STRATA_FAMILY=qwen36"
-        set "STRATA_MODEL=UD-Q4_K_XL"
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
         set "STRATA_CONTEXT=32768"
-        set "MIN_GB=45"
-        set "MODEL_DESC=Qwen3.6-35B-A3B - UD-Q4_K_XL - schnell, 32K Kontext, Vision"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - 6-10 GB VRAM Hybrid, 32K Kontext, Vision"
+    )
+) else if !RAM_GB! GEQ 14 (
+    if !VRAM_MB! GEQ 15000 (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
+        set "STRATA_CONTEXT=65536"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - 16 GB+ VRAM / 16 GB RAM, 64K Kontext, Vision"
+    ) else (
+        set "STRATA_FAMILY=qwen4-35b-a3b"
+        set "STRATA_MODEL=Compact"
+        set "STRATA_CONTEXT=32768"
+        set "MIN_GB=40"
+        set "MODEL_DESC=Qwen4-35B-A3B - Compact - 6-12 GB VRAM / 16 GB RAM Elastic, 32K Kontext, Vision"
     )
 ) else (
     echo.
     echo [FEHLER] Zu wenig Arbeitsspeicher erkannt ^(!RAM_GB! GB RAM^).
     echo.
     echo [LOESUNG]
-    echo   Dieses Paket benoetigt mindestens 32 GB System-RAM.
+    echo   Dieses Paket benoetigt mindestens 16 GB System-RAM.
     echo.
     pause
     exit /b 1
