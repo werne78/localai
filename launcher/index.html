@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LocalAI Control Center</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --surface: #121826;
+    --surface-2: #182032;
+    --border: #253047;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --green: #22c55e;
+    --green-bg: rgba(34, 197, 94, 0.14);
+    --amber: #f59e0b;
+    --amber-bg: rgba(245, 158, 11, 0.14);
+    --red: #ef4444;
+    --red-bg: rgba(239, 68, 68, 0.14);
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+  a { color: #60a5fa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 20px 22px 48px; }
+
+  /* Header */
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding-bottom: 18px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+    display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff;
+  }
+  .brand h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand .sub { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* Buttons */
+  button, .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 13px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    text-decoration: none;
+  }
+  button:hover, .btn:hover { background: #212c44; border-color: #384a6e; text-decoration: none; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-green { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.4); color: #86efac; }
+  .btn-green:hover { background: rgba(34,197,94,0.26); }
+  .btn-danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.38); color: #fca5a5; }
+  .btn-danger:hover { background: rgba(239,68,68,0.25); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  /* Grids & Cards */
+  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 22px; }
+  .grid-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card-title {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 0 0 10px; font-size: 15px; font-weight: 600;
+  }
+  .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
+  .kpi-value { font-size: 20px; font-weight: 700; font-family: var(--mono); }
+  .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  .bar { height: 6px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+  .bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.35s; }
+
+  /* Status Pills */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.04em;
+  }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .pill-running, .pill-external { background: var(--green-bg); color: var(--green); }
+  .pill-starting { background: var(--amber-bg); color: var(--amber); }
+  .pill-stopped { background: var(--red-bg); color: #f87171; }
+
+  .meta-row { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin: 8px 0 12px; }
+  .meta-row code { color: var(--text); font-family: var(--mono); background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    font-size: 11px; font-family: var(--mono); padding: 2px 8px; border-radius: 6px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  }
+  .chip-active { border-color: rgba(59,130,246,0.6); background: rgba(59,130,246,0.16); color: #93c5fd; }
+
+  /* Section Headings */
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin: 24px 0 12px;
+  }
+  .section-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 14px; flex-wrap: wrap; }
+  .tab {
+    padding: 8px 14px; background: transparent; border: none; border-bottom: 2px solid transparent;
+    border-radius: 0; color: var(--muted); font-weight: 500;
+  }
+  .tab:hover { background: transparent; color: var(--text); }
+  .tab.active { color: #60a5fa; border-bottom-color: #3b82f6; }
+
+  /* Logs */
+  .log-box {
+    background: #070a10; border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; height: 280px; overflow-y: auto;
+    font-family: var(--mono); font-size: 12px; color: #cbd5e1; white-space: pre-wrap; word-break: break-word;
+  }
+
+  /* Forms */
+  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input[type="text"], input[type="number"], select {
+    width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border);
+    background: #0b101b; color: var(--text); font-size: 13px; font-family: var(--mono);
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .check-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--text); }
+  .check-row input { width: auto; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-family: var(--mono); }
+  th { color: var(--muted); font-family: var(--sans); font-weight: 600; }
+
+  /* Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none;
+    align-items: center; justify-content: center; padding: 16px; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 540px; padding: 20px; max-height: 92vh; overflow-y: auto;
+  }
+  .modal h3 { margin: 0 0 14px; font-size: 16px; }
+  .field { margin-bottom: 11px; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 9px;
+    background: #1e293b; border: 1px solid var(--border); color: var(--text);
+    font-size: 13px; box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+    opacity: 0; transform: translateY(10px); transition: all 0.2s; pointer-events: none; z-index: 60;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  .warn-text { color: var(--amber); font-size: 12px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">AI</div>
+      <div>
+        <h1>LocalAI Control Center</h1>
+        <div class="sub" id="appDir">Loading...</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn-primary" onclick="callApi('/api/service/all/start', 'Starting Strata & Open WebUI...')">Start Core</button>
+      <button class="btn-danger" onclick="callApi('/api/service/all/stop', 'Stopping all services...')">Stop All</button>
+      <button onclick="shutdownAll()" title="Stop all managed apps and close Control Center">Shut Down</button>
+    </div>
+  </header>
+
+  <!-- Telemetry Strip -->
+  <div class="grid-4">
+    <div class="card">
+      <div class="kpi-label">GPU &amp; VRAM</div>
+      <div class="kpi-value" id="gpuVram">—</div>
+      <div class="kpi-sub" id="gpuMeta">Detecting NVIDIA GPU...</div>
+      <div class="bar"><span id="gpuBar" style="width:0%"></span></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">System RAM</div>
+      <div class="kpi-value" id="ramVal">—</div>
+      <div class="kpi-sub" id="ramMeta">Memory usage</div>
+      <div class="bar"><span id="ramBar" style="width:0%"></span></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Selected Model</div>
+      <div class="kpi-value" id="modelActive" style="font-size:16px">—</div>
+      <div class="kpi-sub" id="modelSub">Context: —</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Performance (Decode / TTFT)</div>
+      <div class="kpi-value" id="perfVal">—</div>
+      <div class="kpi-sub" id="perfSub">Run a speed test when Strata is ready</div>
+      <div style="margin-top:8px">
+        <button class="btn-sm btn-primary" id="benchBtn" onclick="runBenchmark()">Run Speed Test</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Core Services -->
+  <div class="grid-2">
+    <!-- Strata Card -->
+    <div class="card">
+      <div class="card-title">
+        <span>Strata Inference Engine</span>
+        <span class="pill pill-stopped" id="strataPill">stopped</span>
+      </div>
+      <div class="meta-row">
+        <span>Endpoint: <code id="strataUrl">http://localhost:8080</code></span>
+        <span id="strataPid"></span>
+      </div>
+      <div style="font-size:12px; color:var(--muted)">Available &amp; Loaded Models:</div>
+      <div class="chips" id="modelsChips"></div>
+      <div class="actions">
+        <button class="btn-green btn-sm" onclick="callApi('/api/service/strata/start', 'Starting Strata...')">Start</button>
+        <button class="btn-danger btn-sm" onclick="callApi('/api/service/strata/stop', 'Stopping Strata...')">Stop</button>
+        <button class="btn-sm" onclick="openLogs('strata')">Logs</button>
+        <a class="btn btn-sm" id="strataLink" href="http://localhost:8080" target="_blank" rel="noopener">Open Strata UI &nearr;</a>
+      </div>
+    </div>
+
+    <!-- Open WebUI Card -->
+    <div class="card">
+      <div class="card-title">
+        <span>Open WebUI (Chat &amp; RAG)</span>
+        <span class="pill pill-stopped" id="webuiPill">stopped</span>
+      </div>
+      <div class="meta-row">
+        <span>Local: <a id="webuiLocalLink" href="http://localhost:3000" target="_blank" rel="noopener">http://localhost:3000</a></span>
+        <span id="webuiLanWrap" class="hidden">LAN: <a id="webuiLanLink" href="#" target="_blank" rel="noopener"></a></span>
+        <span id="webuiPid"></span>
+      </div>
+      <div style="font-size:12px; color:var(--muted)" id="webuiAuthNote">Auth: —</div>
+      <div class="actions">
+        <button class="btn-green btn-sm" onclick="callApi('/api/service/open-webui/start', 'Starting Open WebUI...')">Start</button>
+        <button class="btn-danger btn-sm" onclick="callApi('/api/service/open-webui/stop', 'Stopping Open WebUI...')">Stop</button>
+        <button class="btn-sm" onclick="openLogs('open-webui')">Logs</button>
+        <a class="btn btn-primary btn-sm" id="webuiOpenBtn" href="http://localhost:3000" target="_blank" rel="noopener">Open Chat UI &nearr;</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Extensible Apps -->
+  <div class="section-head">
+    <h2>My Local Apps (Extensible)</h2>
+    <button class="btn-primary btn-sm" onclick="openAppModal()">+ Add App</button>
+  </div>
+  <div class="grid-apps" id="appsGrid"></div>
+
+  <!-- Bottom Panel: Logs / Config / Benchmarks -->
+  <div class="card">
+    <div class="tabs">
+      <button class="tab active" data-tab="logs" onclick="switchTab('logs')">Live Logs</button>
+      <button class="tab" data-tab="config" onclick="switchTab('config')">Configuration (config.env)</button>
+      <button class="tab" data-tab="benchmarks" onclick="switchTab('benchmarks')">Benchmark History</button>
+    </div>
+
+    <!-- Logs Tab -->
+    <div id="tab-logs">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; flex-wrap:wrap">
+        <div class="chips" id="logTargetChips"></div>
+        <button class="btn-sm" onclick="fetchLogs()">Refresh Logs</button>
+      </div>
+      <div class="log-box" id="logBox">Select a service to inspect its hidden terminal output...</div>
+    </div>
+
+    <!-- Config Tab -->
+    <div id="tab-config" class="hidden">
+      <form id="configForm" onsubmit="saveConfigForm(event)">
+        <div class="form-grid">
+          <div><label>STRATA_FAMILY</label><input type="text" name="STRATA_FAMILY"></div>
+          <div><label>STRATA_MODEL</label><input type="text" name="STRATA_MODEL"></div>
+          <div><label>STRATA_CONTEXT</label><input type="number" name="STRATA_CONTEXT"></div>
+          <div><label>STRATA_PORT</label><input type="number" name="STRATA_PORT"></div>
+          <div><label>STRATA_API_KEY</label><input type="text" name="STRATA_API_KEY"></div>
+          <div><label>Open WebUI PORT</label><input type="number" name="PORT"></div>
+          <div><label>Open WebUI HOST</label><input type="text" name="HOST"></div>
+          <div>
+            <label>WEBUI_AUTH</label>
+            <select name="WEBUI_AUTH"><option value="False">False (No Login)</option><option value="True">True (Multi-User)</option></select>
+          </div>
+          <div>
+            <label>ENABLE_OLLAMA_API</label>
+            <select name="ENABLE_OLLAMA_API"><option value="False">False</option><option value="True">True</option></select>
+          </div>
+        </div>
+        <div class="actions" style="margin-top:16px">
+          <button type="submit" class="btn-primary">Save config.env</button>
+          <span style="font-size:12px; color:var(--muted); align-self:center">Restart Strata / Open WebUI for changes to take effect.</span>
+        </div>
+      </form>
+    </div>
+
+    <!-- Benchmarks Tab -->
+    <div id="tab-benchmarks" class="hidden">
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Model</th><th>TTFT</th><th>Decode</th><th>Prompt</th><th>Tokens</th><th>Total</th></tr>
+        </thead>
+        <tbody id="benchBody">
+          <tr><td colspan="7" style="color:var(--muted)">No benchmark runs yet. Click "Run Speed Test" above.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit App Modal -->
+<div class="modal-backdrop" id="appModal">
+  <div class="modal">
+    <h3 id="modalTitle">Add Custom App</h3>
+    <form id="appForm" onsubmit="saveAppForm(event)">
+      <input type="hidden" name="id">
+      <div class="field"><label>App Name *</label><input type="text" name="name" placeholder="e.g. DocScan or PicScan" required></div>
+      <div class="field"><label>Description</label><input type="text" name="description" placeholder="Short description"></div>
+      <div class="field"><label>Working Directory (cwd) *</label><input type="text" name="cwd" placeholder="e.g. E:\dev\docscan" required></div>
+      <div class="field"><label>Start Command *</label><input type="text" name="command" placeholder="e.g. start.bat or python app.py" required></div>
+      <div class="field"><label>Web UI URL</label><input type="text" name="url" placeholder="e.g. http://localhost:8000"></div>
+      <div class="field"><label>Health Check URL (optional)</label><input type="text" name="health_url" placeholder="e.g. http://127.0.0.1:8000/"></div>
+      <label class="check-row"><input type="checkbox" name="requires_strata"> Auto-start Strata if not running</label>
+      <label class="check-row"><input type="checkbox" name="auto_start"> Auto-start when Control Center opens</label>
+      <div class="actions" style="margin-top:16px; justify-content:flex-end">
+        <button type="button" onclick="closeAppModal()">Cancel</button>
+        <button type="submit" class="btn-primary">Save App</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let state = null;
+let activeTab = 'logs';
+let activeLogId = 'strata';
+let configLoaded = false;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function fmtUptime(sec) {
+  if (!sec) return '';
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+}
+
+function setPill(el, st) {
+  el.className = 'pill pill-' + st;
+  el.textContent = st === 'external' ? 'running (ext)' : st;
+}
+
+async function callApi(url, msg, method = 'POST', body = null) {
+  if (msg) toast(msg);
+  try {
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body !== null) opts.body = JSON.stringify(body);
+    const r = await fetch(url, opts);
+    const data = await r.json();
+    if (!data.ok && data.error) toast('Error: ' + data.error);
+    else if (data.message) toast(data.message);
+    await refreshStatus();
+    if (activeTab === 'logs') await fetchLogs();
+    return data;
+  } catch (e) {
+    toast('Request failed: ' + e.message);
+  }
+}
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/api/status');
+    state = await r.json();
+    render();
+  } catch (e) {
+    // Control Center might have been shut down
+  }
+}
+
+function render() {
+  if (!state) return;
+  document.getElementById('appDir').textContent = state.app_dir;
+
+  // GPU
+  const gpu = state.system.gpu;
+  if (gpu) {
+    document.getElementById('gpuVram').textContent =
+      `${(gpu.vram_used_mb / 1024).toFixed(1)} / ${(gpu.vram_total_mb / 1024).toFixed(1)} GB`;
+    document.getElementById('gpuMeta').textContent = `${gpu.name} · ${gpu.utilization}% · ${gpu.temp_c}°C`;
+    document.getElementById('gpuBar').style.width = `${gpu.vram_percent}%`;
+  } else {
+    document.getElementById('gpuVram').textContent = 'N/A';
+    document.getElementById('gpuMeta').textContent = 'nvidia-smi unavailable';
+  }
+
+  // RAM
+  const ram = state.system.ram;
+  document.getElementById('ramVal').textContent = `${ram.used_gb} / ${ram.total_gb} GB`;
+  document.getElementById('ramMeta').textContent = `${ram.percent}% system memory used`;
+  document.getElementById('ramBar').style.width = `${ram.percent}%`;
+
+  // Models
+  const m = state.models;
+  const activeName = (m.live && m.live.length) ? m.live[0] : `${m.configured.family} / ${m.configured.model}`;
+  document.getElementById('modelActive').textContent = activeName;
+  document.getElementById('modelSub').textContent = `Context: ${Number(m.configured.context || 0).toLocaleString()} tokens`;
+
+  const chips = document.getElementById('modelsChips');
+  chips.innerHTML = '';
+  const shown = new Set();
+  (m.live || []).forEach(id => {
+    shown.add(id);
+    const c = document.createElement('span');
+    c.className = 'chip chip-active';
+    c.textContent = '● ' + id;
+    chips.appendChild(c);
+  });
+  (m.installed_profiles || []).forEach(p => {
+    if (!shown.has(p.name)) {
+      const c = document.createElement('span');
+      c.className = 'chip';
+      c.textContent = p.name;
+      chips.appendChild(c);
+    }
+  });
+  if (!chips.children.length) {
+    const c = document.createElement('span');
+    c.className = 'chip';
+    c.textContent = `${m.configured.family} (${m.configured.model})`;
+    chips.appendChild(c);
+  }
+
+  // Performance
+  const b0 = (state.benchmarks && state.benchmarks[0]) || null;
+  const lm = state.services.strata.log_metrics || {};
+  if (b0) {
+    document.getElementById('perfVal').textContent = `${b0.decode_tps} tok/s · ${b0.ttft_ms} ms`;
+    document.getElementById('perfSub').textContent =
+      `TTFT ${b0.ttft_ms} ms` + (b0.prompt_tps ? ` · Prompt ${b0.prompt_tps} tok/s` : '') + ` (${b0.timestamp})`;
+  } else if (lm.last_log_decode_tps) {
+    document.getElementById('perfVal').textContent = `${lm.last_log_decode_tps} tok/s`;
+    document.getElementById('perfSub').textContent = `Parsed from Strata log (${lm.last_log_ts})`;
+  } else {
+    document.getElementById('perfVal').textContent = '—';
+    document.getElementById('perfSub').textContent = 'Run a speed test when Strata is ready';
+  }
+
+  // Strata service
+  const st = state.services.strata;
+  setPill(document.getElementById('strataPill'), st.state);
+  document.getElementById('strataUrl').textContent = st.url;
+  document.getElementById('strataLink').href = st.url;
+  document.getElementById('strataPid').textContent = st.pid ? `PID ${st.pid} · ${fmtUptime(st.uptime_sec)}` : '';
+
+  // Open WebUI service
+  const wu = state.services.open_webui;
+  setPill(document.getElementById('webuiPill'), wu.state);
+  document.getElementById('webuiLocalLink').textContent = wu.url;
+  document.getElementById('webuiLocalLink').href = wu.url;
+  document.getElementById('webuiOpenBtn').href = wu.url;
+  document.getElementById('webuiPid').textContent = wu.pid ? `PID ${wu.pid} · ${fmtUptime(wu.uptime_sec)}` : '';
+  document.getElementById('webuiAuthNote').textContent =
+    `Auth: ${state.config.WEBUI_AUTH === 'True' ? 'Login required (Multi-user)' : 'Disabled (Single-user)'}`;
+  const lanWrap = document.getElementById('webuiLanWrap');
+  if (wu.lan_url) {
+    lanWrap.classList.remove('hidden');
+    document.getElementById('webuiLanLink').textContent = wu.lan_url;
+    document.getElementById('webuiLanLink').href = wu.lan_url;
+  } else {
+    lanWrap.classList.add('hidden');
+  }
+
+  // Apps Grid
+  const grid = document.getElementById('appsGrid');
+  grid.innerHTML = '';
+  (state.apps || []).forEach(app => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-title">
+        <span>${esc(app.name)}</span>
+        <span class="pill pill-${app.state}">${app.state === 'external' ? 'running (ext)' : app.state}</span>
+      </div>
+      <div style="font-size:12px; color:var(--muted); margin-bottom:6px">${esc(app.description || 'Custom local app')}</div>
+      <div class="meta-row" style="margin:4px 0 8px">
+        <span>Dir: <code>${esc(app.cwd || '.')}</code></span>
+        ${app.pid ? `<span>PID ${app.pid} · ${fmtUptime(app.uptime_sec)}</span>` : ''}
+      </div>
+      ${!app.cwd_exists ? `<div class="warn-text">Folder not found — click Edit to set path.</div>` : ''}
+      <div class="actions">
+        <button class="btn-green btn-sm" onclick="callApi('/api/apps/${encodeURIComponent(app.id)}/start', 'Starting ${esc(app.name)}...')">Start</button>
+        <button class="btn-danger btn-sm" onclick="callApi('/api/apps/${encodeURIComponent(app.id)}/stop', 'Stopping ${esc(app.name)}...')">Stop</button>
+        <button class="btn-sm" onclick="openLogs('${esc(app.id)}')">Logs</button>
+        ${app.url ? `<a class="btn btn-sm" href="${esc(app.url)}" target="_blank" rel="noopener">Open UI &nearr;</a>` : ''}
+        <button class="btn-sm" onclick='openAppModal(${JSON.stringify(app).replace(/'/g, "&#39;")})'>Edit</button>
+        <button class="btn-sm" onclick="deleteApp('${esc(app.id)}', '${esc(app.name)}')">×</button>
+      </div>`;
+    grid.appendChild(card);
+  });
+
+  // Log Target Chips
+  const logChips = document.getElementById('logTargetChips');
+  logChips.innerHTML = '';
+  const targets = [
+    { id: 'strata', label: 'Strata' },
+    { id: 'open-webui', label: 'Open WebUI' },
+    ...(state.apps || []).map(a => ({ id: a.id, label: a.name })),
+  ];
+  targets.forEach(t => {
+    const btn = document.createElement('button');
+    btn.className = 'btn-sm' + (activeLogId === t.id ? ' btn-primary' : '');
+    btn.textContent = t.label;
+    btn.onclick = () => openLogs(t.id);
+    logChips.appendChild(btn);
+  });
+
+  // Benchmarks table
+  const tbody = document.getElementById('benchBody');
+  if (state.benchmarks && state.benchmarks.length) {
+    tbody.innerHTML = state.benchmarks.map(b => `
+      <tr>
+        <td>${esc(b.timestamp)}</td>
+        <td>${esc(b.model)}</td>
+        <td>${b.ttft_ms} ms</td>
+        <td>${b.decode_tps} tok/s</td>
+        <td>${b.prompt_tps ? b.prompt_tps + ' tok/s' : '—'}</td>
+        <td>${b.tokens}</td>
+        <td>${b.total_ms} ms</td>
+      </tr>`).join('');
+  }
+
+  // Populate config form once
+  if (!configLoaded && state.config) {
+    const form = document.getElementById('configForm');
+    Object.entries(state.config).forEach(([k, v]) => {
+      if (form.elements[k]) form.elements[k].value = v;
+    });
+    configLoaded = true;
+  }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function switchTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  ['logs', 'config', 'benchmarks'].forEach(t => {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  if (name === 'logs') fetchLogs();
+}
+
+function openLogs(id) {
+  activeLogId = id;
+  switchTab('logs');
+  render();
+  fetchLogs();
+}
+
+async function fetchLogs() {
+  try {
+    const r = await fetch('/api/logs/' + encodeURIComponent(activeLogId));
+    const data = await r.json();
+    const box = document.getElementById('logBox');
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.textContent = (data.lines && data.lines.length)
+      ? data.lines.join('\n')
+      : `[No logs yet for "${activeLogId}". Start the service to see live output.]`;
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  } catch (e) {}
+}
+
+async function runBenchmark() {
+  const btn = document.getElementById('benchBtn');
+  btn.disabled = true;
+  btn.textContent = 'Running...';
+  try {
+    const res = await callApi('/api/benchmark', 'Running Strata speed test...');
+    if (res && res.ok) {
+      toast(`Speed test: ${res.decode_tps} tok/s · TTFT ${res.ttft_ms} ms`);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Run Speed Test';
+  }
+}
+
+async function saveConfigForm(ev) {
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  const obj = {};
+  fd.forEach((v, k) => obj[k] = v);
+  const res = await callApi('/api/config', 'Saving config.env...', 'POST', obj);
+  if (res && res.ok) toast('config.env saved.');
+}
+
+function openAppModal(app = null) {
+  const form = document.getElementById('appForm');
+  form.reset();
+  document.getElementById('modalTitle').textContent = app ? 'Edit App' : 'Add Custom App';
+  if (app) {
+    form.elements.id.value = app.id || '';
+    form.elements.name.value = app.name || '';
+    form.elements.description.value = app.description || '';
+    form.elements.cwd.value = app.cwd || '';
+    form.elements.command.value = app.command || '';
+    form.elements.url.value = app.url || '';
+    form.elements.health_url.value = app.health_url || '';
+    form.elements.requires_strata.checked = !!app.requires_strata;
+    form.elements.auto_start.checked = !!app.auto_start;
+  }
+  document.getElementById('appModal').classList.add('open');
+}
+
+function closeAppModal() {
+  document.getElementById('appModal').classList.remove('open');
+}
+
+async function saveAppForm(ev) {
+  ev.preventDefault();
+  const f = ev.target;
+  const payload = {
+    id: f.elements.id.value.trim(),
+    name: f.elements.name.value.trim(),
+    description: f.elements.description.value.trim(),
+    cwd: f.elements.cwd.value.trim(),
+    command: f.elements.command.value.trim(),
+    url: f.elements.url.value.trim(),
+    health_url: f.elements.health_url.value.trim(),
+    requires_strata: f.elements.requires_strata.checked,
+    auto_start: f.elements.auto_start.checked,
+    enabled: true,
+  };
+  const res = await callApi('/api/apps', 'Saving app...', 'POST', payload);
+  if (res && res.ok) {
+    closeAppModal();
+    toast('App saved.');
+  }
+}
+
+async function deleteApp(id, name) {
+  if (!confirm(`Remove "${name}" from Control Center?`)) return;
+  await callApi('/api/apps/' + encodeURIComponent(id), `Removing ${name}...`, 'DELETE');
+}
+
+async function shutdownAll() {
+  if (!confirm('Stop all managed services (Strata, Open WebUI, custom apps) and close the Control Center?')) return;
+  await callApi('/api/shutdown', 'Shutting down...');
+  setTimeout(() => { document.body.innerHTML = '<div style="padding:40px;text-align:center;color:#94a3b8">LocalAI Control Center stopped. You can close this tab.</div>'; }, 600);
+}
+
+refreshStatus();
+setInterval(() => {
+  refreshStatus();
+  if (activeTab === 'logs') fetchLogs();
+}, 2500);
+</script>
+</body>
+</html>

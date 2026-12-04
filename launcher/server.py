@@ -1,0 +1,1031 @@
+#!/usr/bin/env python3
+"""LocalAI Portable Control Center - Zero-dependency WebUI & Process Manager.
+
+Runs on the portable Python 3.12 runtime (stdlib only) to start, stop, monitor,
+benchmark, and configure Strata, Open WebUI, and extensible user apps (e.g.
+DocScan, PicScan) with hidden console windows and live in-browser log streaming.
+"""
+
+from __future__ import annotations
+
+import collections
+import ctypes
+import http.server
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+APP_DIR = Path(__file__).resolve().parent.parent
+LAUNCHER_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = APP_DIR / "config.env"
+APPS_PATH = APP_DIR / "apps.json"
+APPS_EXAMPLE_PATH = APP_DIR / "apps.example.json"
+INDEX_HTML_PATH = LAUNCHER_DIR / "index.html"
+
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+DEFAULT_CONFIG: dict[str, str] = {
+    "STRATA_FAMILY": "qwen4-35b-a3b",
+    "STRATA_MODEL": "Compact",
+    "STRATA_CONTEXT": "65536",
+    "STRATA_PORT": "8080",
+    "STRATA_API_KEY": "sk-strata-lokal-geheim",
+    "OPENAI_API_BASE_URL": "http://127.0.0.1:8080/v1",
+    "OPENAI_API_KEY": "sk-strata-lokal-geheim",
+    "ENABLE_OLLAMA_API": "False",
+    "WEBUI_AUTH": "False",
+    "PORT": "3000",
+    "HOST": "0.0.0.0",
+    "LAUNCHER_PORT": "8888",
+    "LAUNCHER_HOST": "127.0.0.1",
+}
+
+DEFAULT_APPS: list[dict[str, Any]] = [
+    {
+        "id": "docscan",
+        "name": "DocScan",
+        "description": "Local OCR & Strata LLM document auto-filing",
+        "icon": "doc",
+        "cwd": str(APP_DIR.parent / "docscan"),
+        "command": "start.bat",
+        "url": "http://localhost:8000",
+        "health_url": "http://127.0.0.1:8000/",
+        "requires_strata": True,
+        "auto_start": False,
+        "enabled": True,
+        "env": {},
+    },
+    {
+        "id": "picscan",
+        "name": "PicScan",
+        "description": "Local AI image organizer & vision tagger",
+        "icon": "image",
+        "cwd": str(APP_DIR.parent / "picscan"),
+        "command": "start.bat",
+        "url": "http://localhost:8001",
+        "health_url": "http://127.0.0.1:8001/",
+        "requires_strata": True,
+        "auto_start": False,
+        "enabled": True,
+        "env": {},
+    },
+]
+
+
+# ---------------------------------------------------------------------------
+# Portable Environment & Config Helpers
+# ---------------------------------------------------------------------------
+
+def load_config() -> dict[str, str]:
+    cfg = dict(DEFAULT_CONFIG)
+    if CONFIG_PATH.is_file():
+        for raw in CONFIG_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if k:
+                cfg[k] = v
+    return cfg
+
+
+def save_config(updates: dict[str, Any]) -> dict[str, str]:
+    allowed = set(DEFAULT_CONFIG.keys())
+    clean: dict[str, str] = {}
+    for k, v in updates.items():
+        if k in allowed and v is not None:
+            clean[k] = str(v).strip()
+
+    # Keep OPENAI_API_BASE_URL & OPENAI_API_KEY synced when STRATA_PORT/KEY change
+    if "STRATA_PORT" in clean and "OPENAI_API_BASE_URL" not in clean:
+        clean["OPENAI_API_BASE_URL"] = f"http://127.0.0.1:{clean['STRATA_PORT']}/v1"
+    if "STRATA_API_KEY" in clean and "OPENAI_API_KEY" not in clean:
+        clean["OPENAI_API_KEY"] = clean["STRATA_API_KEY"]
+
+    lines: list[str] = []
+    if CONFIG_PATH.is_file():
+        lines = CONFIG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
+    else:
+        lines = [
+            "# Lokales KI-Paket - Zentrale Konfiguration",
+            "# Hinweis: Daten-, Cache- und Temp-Pfade werden beim Start automatisch relativ zum Ordner gesetzt.",
+        ]
+
+    seen: set[str] = set()
+    out: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in clean:
+                out.append(f"{k}={clean[k]}")
+                seen.add(k)
+                continue
+        out.append(line)
+
+    for k, v in clean.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+
+    CONFIG_PATH.write_text("\r\n".join(out) + "\r\n", encoding="utf-8")
+    return load_config()
+
+
+def build_portable_env(cfg: dict[str, str], extra: dict[str, str] | None = None) -> dict[str, str]:
+    env = os.environ.copy()
+    for sub in (
+        "data/open-webui",
+        "cache/huggingface",
+        "cache/uv-python",
+        "cache/uv-cache",
+        "cache/uv-tools",
+        "cache/pip",
+        "cache/torch",
+        "cache/sentence-transformers",
+        "cache/tiktoken",
+        "tmp",
+    ):
+        (APP_DIR / sub).mkdir(parents=True, exist_ok=True)
+
+    env.update(cfg)
+    env.update(
+        {
+            "APP_DIR": str(APP_DIR),
+            "DATA_DIR": str(APP_DIR / "data" / "open-webui"),
+            "HF_HOME": str(APP_DIR / "cache" / "huggingface"),
+            "HUGGINGFACE_HUB_CACHE": str(APP_DIR / "cache" / "huggingface" / "hub"),
+            "UV_PYTHON_INSTALL_DIR": str(APP_DIR / "cache" / "uv-python"),
+            "UV_CACHE_DIR": str(APP_DIR / "cache" / "uv-cache"),
+            "UV_TOOL_DIR": str(APP_DIR / "cache" / "uv-tools"),
+            "PIP_CACHE_DIR": str(APP_DIR / "cache" / "pip"),
+            "XDG_CACHE_HOME": str(APP_DIR / "cache"),
+            "TORCH_HOME": str(APP_DIR / "cache" / "torch"),
+            "SENTENCE_TRANSFORMERS_HOME": str(APP_DIR / "cache" / "sentence-transformers"),
+            "TIKTOKEN_CACHE_DIR": str(APP_DIR / "cache" / "tiktoken"),
+            "TMPDIR": str(APP_DIR / "tmp"),
+            "TEMP": str(APP_DIR / "tmp"),
+            "TMP": str(APP_DIR / "tmp"),
+            "STRATA_API_BASE_URL": f"http://127.0.0.1:{cfg.get('STRATA_PORT', '8080')}/v1",
+            "PYTHONUNBUFFERED": "1",
+        }
+    )
+    if extra:
+        for k, v in extra.items():
+            if k:
+                env[str(k)] = str(v)
+    return env
+
+
+def repair_pyvenv_if_moved() -> bool:
+    cfg_file = APP_DIR / "open-webui-venv" / "pyvenv.cfg"
+    if not cfg_file.is_file():
+        return False
+    lines = cfg_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    for line in lines:
+        if re.match(r"^\s*home\s*=", line):
+            cur_home = line.split("=", 1)[1].strip()
+            if (Path(cur_home) / "python.exe").is_file():
+                return False
+            uv_py = APP_DIR / "cache" / "uv-python"
+            if uv_py.is_dir():
+                for py in uv_py.glob("*/python.exe"):
+                    new_home = str(py.parent)
+                    updated = [
+                        f"home = {new_home}" if re.match(r"^\s*home\s*=", l) else l
+                        for l in lines
+                    ]
+                    cfg_file.write_text("\r\n".join(updated) + "\r\n", encoding="utf-8")
+                    return True
+    return False
+
+
+def cleanup_open_webui_tmp() -> None:
+    tmp_dir = APP_DIR / "tmp"
+    if not tmp_dir.is_dir():
+        return
+    for entry in tmp_dir.glob("open-webui-*"):
+        if entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Apps Registry (apps.json)
+# ---------------------------------------------------------------------------
+
+def load_apps() -> list[dict[str, Any]]:
+    if not APPS_PATH.is_file():
+        if APPS_EXAMPLE_PATH.is_file():
+            try:
+                data = json.loads(APPS_EXAMPLE_PATH.read_text(encoding="utf-8"))
+                if isinstance(data, list):
+                    save_apps(data)
+                    return data
+            except Exception:
+                pass
+        save_apps(DEFAULT_APPS)
+        return [dict(a) for a in DEFAULT_APPS]
+    try:
+        data = json.loads(APPS_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return data
+    except Exception:
+        pass
+    return []
+
+
+def save_apps(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    APPS_PATH.write_text(json.dumps(apps, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return apps
+
+
+def slugify_app_id(raw: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "-", raw.strip().lower()).strip("-")
+    if not slug or slug in ("strata", "open-webui"):
+        slug = f"app-{int(time.time())}"
+    return slug[:32]
+
+
+# ---------------------------------------------------------------------------
+# System & Hardware Telemetry
+# ---------------------------------------------------------------------------
+
+def get_lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(0.5)
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+                return ip
+    except Exception:
+        pass
+    return ""
+
+
+def get_ram_info() -> dict[str, Any]:
+    if os.name == "nt":
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+        stat = MEMORYSTATUSEX()
+        stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            total_gb = round(stat.ullTotalPhys / (1024 ** 3), 1)
+            used_gb = round((stat.ullTotalPhys - stat.ullAvailPhys) / (1024 ** 3), 1)
+            return {
+                "total_gb": total_gb,
+                "used_gb": used_gb,
+                "percent": stat.dwMemoryLoad,
+            }
+    return {"total_gb": 0, "used_gb": 0, "percent": 0}
+
+
+_gpu_cache: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def get_gpu_info() -> dict[str, Any] | None:
+    now = time.time()
+    if now - _gpu_cache["ts"] < 3.0:
+        return _gpu_cache["data"]
+    result = None
+    try:
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,driver_version",
+                "--format=csv,noheader,nounits",
+            ],
+            stderr=subprocess.DEVNULL,
+            creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0,
+            timeout=3,
+            text=True,
+        )
+        best = None
+        for line in out.strip().splitlines():
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 6:
+                try:
+                    vram_used = int(float(parts[1]))
+                    vram_total = int(float(parts[2]))
+                    util = int(float(parts[3])) if parts[3].replace(".", "", 1).isdigit() else 0
+                    temp = int(float(parts[4])) if parts[4].replace(".", "", 1).isdigit() else 0
+                except ValueError:
+                    continue
+                item = {
+                    "name": parts[0],
+                    "vram_used_mb": vram_used,
+                    "vram_total_mb": vram_total,
+                    "vram_percent": round((vram_used / vram_total) * 100, 1) if vram_total else 0,
+                    "utilization": util,
+                    "temp_c": temp,
+                    "driver": parts[5],
+                }
+                if best is None or item["vram_total_mb"] > best["vram_total_mb"]:
+                    best = item
+        result = best
+    except Exception:
+        result = None
+    _gpu_cache["ts"] = now
+    _gpu_cache["data"] = result
+    return result
+
+
+def http_probe(url: str, timeout: float = 1.2) -> bool:
+    if not url:
+        return False
+    try:
+        req = urllib.request.Request(url, method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return 200 <= resp.status < 500
+    except urllib.error.HTTPError as exc:
+        # 401/403/405 still means the HTTP server is up and responding
+        return exc.code < 500
+    except Exception:
+        return False
+
+
+def fetch_strata_models(cfg: dict[str, str]) -> dict[str, Any]:
+    port = cfg.get("STRATA_PORT", "8080")
+    api_key = cfg.get("STRATA_API_KEY", "")
+    live_models: list[str] = []
+    try:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+        )
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for item in payload.get("data", []):
+                mid = item.get("id")
+                if mid:
+                    live_models.append(mid)
+    except Exception:
+        pass
+
+    # Also discover locally configured Strata run profiles in strata\strata-*.json
+    installed_profiles: list[dict[str, str]] = []
+    strata_dir = APP_DIR / "strata"
+    if strata_dir.is_dir():
+        for jf in sorted(strata_dir.glob("strata-*.json")):
+            installed_profiles.append({"name": jf.stem.replace("strata-", ""), "file": jf.name})
+
+    return {
+        "configured": {
+            "family": cfg.get("STRATA_FAMILY", ""),
+            "model": cfg.get("STRATA_MODEL", ""),
+            "context": cfg.get("STRATA_CONTEXT", ""),
+        },
+        "live": live_models,
+        "installed_profiles": installed_profiles,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Managed Hidden Process Runner
+# ---------------------------------------------------------------------------
+
+class ManagedService:
+    def __init__(self, service_id: str) -> None:
+        self.service_id = service_id
+        self.proc: subprocess.Popen[str] | None = None
+        self.started_at: float | None = None
+        self.logs: collections.deque[str] = collections.deque(maxlen=400)
+        self.lock = threading.Lock()
+        self.last_exit_code: int | None = None
+        self.metrics: dict[str, Any] = {}
+
+    def is_proc_alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def append_log(self, line: str) -> None:
+        ts = time.strftime("%H:%M:%S")
+        clean = line.rstrip("\r\n")
+        if not clean:
+            return
+        with self.lock:
+            self.logs.append(f"[{ts}] {clean}")
+        if self.service_id == "strata":
+            self._parse_strata_metrics(clean)
+
+    def _parse_strata_metrics(self, line: str) -> None:
+        # Opportunistically parse tok/s & TTFT if emitted in Strata/llama.cpp logs
+        m_decode = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:tok/s|tokens/s)", line, re.IGNORECASE)
+        if m_decode:
+            val = float(m_decode.group(1))
+            if "prompt" in line.lower() or "prefill" in line.lower():
+                self.metrics["last_log_prompt_tps"] = round(val, 1)
+            else:
+                self.metrics["last_log_decode_tps"] = round(val, 1)
+            self.metrics["last_log_ts"] = time.strftime("%H:%M:%S")
+
+    def start(self, cmd: list[str] | str, cwd: Path, env: dict[str, str], shell: bool = False) -> None:
+        with self.lock:
+            if self.is_proc_alive():
+                return
+            self.logs.clear()
+            self.last_exit_code = None
+            self.started_at = time.time()
+            kwargs: dict[str, Any] = {
+                "cwd": str(cwd),
+                "env": env,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.STDOUT,
+                "stdin": subprocess.DEVNULL,
+                "text": True,
+                "encoding": "utf-8",
+                "errors": "replace",
+                "bufsize": 1,
+                "shell": shell,
+            }
+            if os.name == "nt":
+                kwargs["creationflags"] = CREATE_NO_WINDOW
+            self.proc = subprocess.Popen(cmd, **kwargs)
+            self.logs.append(f"[{time.strftime('%H:%M:%S')}] [launcher] Started PID {self.proc.pid} in {cwd}")
+
+            t = threading.Thread(target=self._reader_loop, args=(self.proc,), daemon=True)
+            t.start()
+
+    def _reader_loop(self, proc: subprocess.Popen[str]) -> None:
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                self.append_log(line)
+        except Exception as exc:
+            self.append_log(f"[launcher] log reader ended: {exc}")
+        finally:
+            rc = proc.wait()
+            with self.lock:
+                self.last_exit_code = rc
+                self.logs.append(f"[{time.strftime('%H:%M:%S')}] [launcher] Process exited with code {rc}")
+                if self.service_id == "open-webui":
+                    cleanup_open_webui_tmp()
+
+    def stop(self) -> None:
+        with self.lock:
+            proc = self.proc
+        if proc is None:
+            return
+        if proc.poll() is None:
+            self.append_log(f"[launcher] Stopping PID {proc.pid}...")
+            if os.name == "nt":
+                try:
+                    subprocess.run(
+                        ["taskkill", "/pid", str(proc.pid), "/t", "/f"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=CREATE_NO_WINDOW,
+                        timeout=5,
+                    )
+                except Exception:
+                    pass
+            if proc.poll() is None:
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=3)
+                except Exception:
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+        with self.lock:
+            self.proc = None
+            self.started_at = None
+        if self.service_id == "open-webui":
+            cleanup_open_webui_tmp()
+
+    def get_logs(self) -> list[str]:
+        with self.lock:
+            return list(self.logs)
+
+
+class ProcessManager:
+    def __init__(self) -> None:
+        self.services: dict[str, ManagedService] = {
+            "strata": ManagedService("strata"),
+            "open-webui": ManagedService("open-webui"),
+        }
+        self.benchmarks: collections.deque[dict[str, Any]] = collections.deque(maxlen=10)
+        self.lock = threading.Lock()
+
+    def _get_or_create(self, sid: str) -> ManagedService:
+        with self.lock:
+            if sid not in self.services:
+                self.services[sid] = ManagedService(sid)
+            return self.services[sid]
+
+    def start_strata(self) -> dict[str, Any]:
+        cfg = load_config()
+        port = cfg.get("STRATA_PORT", "8080")
+        if http_probe(f"http://127.0.0.1:{port}/health"):
+            return {"ok": True, "message": f"Strata is already running on port {port}."}
+
+        strata_dir = APP_DIR / "strata"
+        start_bat = strata_dir / "START-HERE.bat"
+        if not start_bat.is_file():
+            return {"ok": False, "error": f"Strata not installed ({start_bat} missing). Run install.bat first."}
+
+        env = build_portable_env(cfg, {"BROWSER": "none"})
+        svc = self._get_or_create("strata")
+        svc.start(["cmd.exe", "/c", "START-HERE.bat", "--no-browser"], cwd=strata_dir, env=env)
+        return {"ok": True, "message": "Strata starting in hidden background process."}
+
+    def stop_strata(self) -> dict[str, Any]:
+        self._get_or_create("strata").stop()
+        return {"ok": True, "message": "Strata stopped."}
+
+    def start_open_webui(self) -> dict[str, Any]:
+        cfg = load_config()
+        port = cfg.get("PORT", "3000")
+        host = cfg.get("HOST", "0.0.0.0")
+        if http_probe(f"http://127.0.0.1:{port}/"):
+            return {"ok": True, "message": f"Open WebUI is already running on port {port}."}
+
+        py_exe = APP_DIR / "open-webui-venv" / "Scripts" / "python.exe"
+        if not py_exe.is_file():
+            return {"ok": False, "error": f"Open WebUI venv not found ({py_exe} missing). Run install.bat first."}
+
+        repair_pyvenv_if_moved()
+        cleanup_open_webui_tmp()
+        env = build_portable_env(cfg)
+        svc = self._get_or_create("open-webui")
+        svc.start(
+            [
+                str(py_exe),
+                "-c",
+                "from open_webui import app; app()",
+                "serve",
+                "--host",
+                host,
+                "--port",
+                port,
+            ],
+            cwd=APP_DIR,
+            env=env,
+        )
+        return {"ok": True, "message": f"Open WebUI starting on {host}:{port}."}
+
+    def stop_open_webui(self) -> dict[str, Any]:
+        self._get_or_create("open-webui").stop()
+        return {"ok": True, "message": "Open WebUI stopped."}
+
+    def start_app(self, app_id: str) -> dict[str, Any]:
+        apps = load_apps()
+        app = next((a for a in apps if a.get("id") == app_id), None)
+        if not app:
+            return {"ok": False, "error": f"App '{app_id}' not found."}
+
+        cwd_str = str(app.get("cwd", "")).strip()
+        cmd_str = str(app.get("command", "")).strip()
+        if not cmd_str:
+            return {"ok": False, "error": f"App '{app_id}' has no command configured."}
+
+        cwd = Path(cwd_str) if cwd_str else APP_DIR
+        if not cwd.is_absolute():
+            cwd = (APP_DIR / cwd).resolve()
+        if not cwd.is_dir():
+            return {"ok": False, "error": f"Working directory not found: {cwd}"}
+
+        cfg = load_config()
+        if app.get("requires_strata"):
+            strata_port = cfg.get("STRATA_PORT", "8080")
+            if not http_probe(f"http://127.0.0.1:{strata_port}/health") and not self._get_or_create("strata").is_proc_alive():
+                self.start_strata()
+
+        extra_env = app.get("env") if isinstance(app.get("env"), dict) else {}
+        env = build_portable_env(cfg, extra_env)
+        svc = self._get_or_create(app_id)
+        svc.start(["cmd.exe", "/c", cmd_str], cwd=cwd, env=env)
+        return {"ok": True, "message": f"{app.get('name', app_id)} starting in hidden background process."}
+
+    def stop_app(self, app_id: str) -> dict[str, Any]:
+        self._get_or_create(app_id).stop()
+        return {"ok": True, "message": f"{app_id} stopped."}
+
+    def stop_all(self) -> dict[str, Any]:
+        with self.lock:
+            ids = list(self.services.keys())
+        for sid in ids:
+            self.services[sid].stop()
+        return {"ok": True, "message": "All managed services stopped."}
+
+    def run_benchmark(self, prompt: str = "Explain in two short sentences why local AI is useful.") -> dict[str, Any]:
+        cfg = load_config()
+        port = cfg.get("STRATA_PORT", "8080")
+        api_key = cfg.get("STRATA_API_KEY", "")
+        models_info = fetch_strata_models(cfg)
+        model_id = (
+            models_info["live"][0]
+            if models_info["live"]
+            else f"{cfg.get('STRATA_FAMILY', 'qwen4-35b-a3b')}-{cfg.get('STRATA_MODEL', 'Compact')}"
+        )
+
+        body = json.dumps(
+            {
+                "model": model_id,
+                "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": 64,
+                "temperature": 0.2,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+        ).encode("utf-8")
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {api_key}",
+            },
+            method="POST",
+        )
+
+        t_start = time.perf_counter()
+        t_first: float | None = None
+        chunk_tokens = 0
+        completion_tokens: int | None = None
+        prompt_tokens: int | None = None
+        prompt_tps: float | None = None
+        decode_tps_server: float | None = None
+        preview_parts: list[str] = []
+
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+
+                    usage = chunk.get("usage")
+                    if isinstance(usage, dict):
+                        if usage.get("completion_tokens"):
+                            completion_tokens = int(usage["completion_tokens"])
+                        if usage.get("prompt_tokens"):
+                            prompt_tokens = int(usage["prompt_tokens"])
+
+                    timings = chunk.get("timings")
+                    if isinstance(timings, dict):
+                        if timings.get("prompt_per_second"):
+                            prompt_tps = round(float(timings["prompt_per_second"]), 1)
+                        if timings.get("predicted_per_second"):
+                            decode_tps_server = round(float(timings["predicted_per_second"]), 1)
+
+                    choices = chunk.get("choices") or []
+                    if choices:
+                        delta = choices[0].get("delta") or {}
+                        text = delta.get("content") or delta.get("reasoning_content") or ""
+                        if text:
+                            if t_first is None:
+                                t_first = time.perf_counter()
+                            chunk_tokens += 1
+                            if len(preview_parts) < 40:
+                                preview_parts.append(text)
+        except Exception as exc:
+            return {"ok": False, "error": f"Benchmark failed (is Strata ready on port {port}?): {exc}"}
+
+        t_end = time.perf_counter()
+        total_s = max(t_end - t_start, 0.001)
+        ttft_s = (t_first - t_start) if t_first is not None else total_s
+        gen_s = max(t_end - (t_first if t_first is not None else t_start), 0.001)
+        tokens = completion_tokens if completion_tokens is not None else chunk_tokens
+        decode_tps = decode_tps_server if decode_tps_server is not None else (
+            round(max(tokens - 1, 1) / gen_s, 1) if tokens > 0 else 0.0
+        )
+        overall_tps = round(tokens / total_s, 1) if tokens > 0 else 0.0
+
+        result = {
+            "ok": True,
+            "timestamp": time.strftime("%H:%M:%S"),
+            "model": model_id,
+            "ttft_ms": round(ttft_s * 1000, 1),
+            "decode_tps": decode_tps,
+            "overall_tps": overall_tps,
+            "prompt_tps": prompt_tps,
+            "tokens": tokens,
+            "prompt_tokens": prompt_tokens,
+            "total_ms": round(total_s * 1000, 1),
+            "preview": "".join(preview_parts).strip()[:160],
+        }
+        self.benchmarks.appendleft(result)
+        return result
+
+    def _service_status(self, sid: str, health_url: str, ui_url: str, lan_url: str = "") -> dict[str, Any]:
+        svc = self._get_or_create(sid)
+        alive = svc.is_proc_alive()
+        healthy = http_probe(health_url) if health_url else alive
+        if healthy:
+            state = "running" if alive else "external"
+        elif alive:
+            state = "starting"
+        else:
+            state = "stopped"
+        uptime = int(time.time() - svc.started_at) if (alive and svc.started_at) else 0
+        return {
+            "id": sid,
+            "state": state,
+            "managed": alive,
+            "pid": svc.proc.pid if (alive and svc.proc) else None,
+            "uptime_sec": uptime,
+            "last_exit_code": svc.last_exit_code,
+            "url": ui_url,
+            "lan_url": lan_url,
+            "log_metrics": svc.metrics,
+        }
+
+    def get_full_status(self) -> dict[str, Any]:
+        cfg = load_config()
+        lan_ip = get_lan_ip()
+        strata_port = cfg.get("STRATA_PORT", "8080")
+        webui_port = cfg.get("PORT", "3000")
+
+        strata_st = self._service_status(
+            "strata",
+            f"http://127.0.0.1:{strata_port}/health",
+            f"http://localhost:{strata_port}",
+        )
+        webui_st = self._service_status(
+            "open-webui",
+            f"http://127.0.0.1:{webui_port}/",
+            f"http://localhost:{webui_port}",
+            f"http://{lan_ip}:{webui_port}" if lan_ip else "",
+        )
+
+        apps_status: list[dict[str, Any]] = []
+        for app in load_apps():
+            aid = app.get("id", "")
+            if not aid:
+                continue
+            st = self._service_status(
+                aid,
+                str(app.get("health_url", "")).strip(),
+                str(app.get("url", "")).strip(),
+            )
+            cwd_path = Path(str(app.get("cwd", "")))
+            if not cwd_path.is_absolute():
+                cwd_path = (APP_DIR / cwd_path).resolve()
+            apps_status.append(
+                {
+                    **app,
+                    **st,
+                    "cwd_exists": cwd_path.is_dir(),
+                }
+            )
+
+        return {
+            "app_dir": str(APP_DIR),
+            "lan_ip": lan_ip,
+            "system": {
+                "ram": get_ram_info(),
+                "gpu": get_gpu_info(),
+            },
+            "services": {
+                "strata": strata_st,
+                "open_webui": webui_st,
+            },
+            "models": fetch_strata_models(cfg),
+            "benchmarks": list(self.benchmarks),
+            "apps": apps_status,
+            "config": cfg,
+        }
+
+
+PM = ProcessManager()
+SERVER_REF: http.server.ThreadingHTTPServer | None = None
+
+
+# ---------------------------------------------------------------------------
+# HTTP Request Handler
+# ---------------------------------------------------------------------------
+
+class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # Keep stdout clean (Control Center runs windowless)
+        return
+
+    def _send_json(self, payload: Any, status: int = 200) -> None:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode("utf-8", errors="replace")
+        try:
+            data = json.loads(raw)
+            return data if isinstance(data, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+
+    def do_GET(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path in ("/", "/index.html"):
+            if not INDEX_HTML_PATH.is_file():
+                self._send_json({"error": "index.html not found"}, 404)
+                return
+            html = INDEX_HTML_PATH.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(html)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(html)
+            return
+
+        if path == "/api/status":
+            self._send_json(PM.get_full_status())
+            return
+
+        if path == "/api/config":
+            self._send_json({"ok": True, "config": load_config()})
+            return
+
+        if path == "/api/apps":
+            self._send_json({"ok": True, "apps": load_apps()})
+            return
+
+        if path.startswith("/api/logs/"):
+            sid = urllib.parse.unquote(path[len("/api/logs/"):]).strip("/")
+            svc = PM._get_or_create(sid)
+            self._send_json({"ok": True, "id": sid, "lines": svc.get_logs()})
+            return
+
+        self._send_json({"error": "Not found"}, 404)
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        body = self._read_json_body()
+
+        if path == "/api/service/strata/start":
+            self._send_json(PM.start_strata())
+            return
+        if path == "/api/service/strata/stop":
+            self._send_json(PM.stop_strata())
+            return
+        if path == "/api/service/open-webui/start":
+            self._send_json(PM.start_open_webui())
+            return
+        if path == "/api/service/open-webui/stop":
+            self._send_json(PM.stop_open_webui())
+            return
+        if path == "/api/service/all/start":
+            r1 = PM.start_strata()
+            r2 = PM.start_open_webui()
+            self._send_json({"ok": r1.get("ok") and r2.get("ok"), "strata": r1, "open_webui": r2})
+            return
+        if path == "/api/service/all/stop":
+            self._send_json(PM.stop_all())
+            return
+
+        if path == "/api/config":
+            cfg = save_config(body)
+            self._send_json({"ok": True, "config": cfg})
+            return
+
+        if path == "/api/benchmark":
+            prompt = str(body.get("prompt") or "Explain in two short sentences why local AI is useful.")
+            self._send_json(PM.run_benchmark(prompt))
+            return
+
+        if path == "/api/apps":
+            apps = load_apps()
+            app_id = str(body.get("id") or "").strip()
+            name = str(body.get("name") or "").strip()
+            if not name:
+                self._send_json({"ok": False, "error": "App name is required."}, 400)
+                return
+            if not app_id:
+                app_id = slugify_app_id(name)
+            entry = {
+                "id": app_id,
+                "name": name,
+                "description": str(body.get("description") or "").strip(),
+                "icon": str(body.get("icon") or "app").strip(),
+                "cwd": str(body.get("cwd") or "").strip(),
+                "command": str(body.get("command") or "start.bat").strip(),
+                "url": str(body.get("url") or "").strip(),
+                "health_url": str(body.get("health_url") or "").strip(),
+                "requires_strata": bool(body.get("requires_strata", False)),
+                "auto_start": bool(body.get("auto_start", False)),
+                "enabled": bool(body.get("enabled", True)),
+                "env": body.get("env") if isinstance(body.get("env"), dict) else {},
+            }
+            replaced = False
+            for idx, existing in enumerate(apps):
+                if existing.get("id") == app_id:
+                    apps[idx] = entry
+                    replaced = True
+                    break
+            if not replaced:
+                apps.append(entry)
+            save_apps(apps)
+            self._send_json({"ok": True, "app": entry, "apps": apps})
+            return
+
+        m_start = re.match(r"^/api/apps/([^/]+)/start$", path)
+        if m_start:
+            self._send_json(PM.start_app(urllib.parse.unquote(m_start.group(1))))
+            return
+
+        m_stop = re.match(r"^/api/apps/([^/]+)/stop$", path)
+        if m_stop:
+            self._send_json(PM.stop_app(urllib.parse.unquote(m_stop.group(1))))
+            return
+
+        if path == "/api/shutdown":
+            self._send_json({"ok": True, "message": "Shutting down Control Center and all managed services..."})
+
+            def _shutdown() -> None:
+                time.sleep(0.25)
+                PM.stop_all()
+                if SERVER_REF is not None:
+                    SERVER_REF.shutdown()
+
+            threading.Thread(target=_shutdown, daemon=True).start()
+            return
+
+        self._send_json({"error": "Not found"}, 404)
+
+    def do_DELETE(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        m_del = re.match(r"^/api/apps/([^/]+)$", parsed.path)
+        if m_del:
+            aid = urllib.parse.unquote(m_del.group(1))
+            PM.stop_app(aid)
+            apps = [a for a in load_apps() if a.get("id") != aid]
+            save_apps(apps)
+            self._send_json({"ok": True, "apps": apps})
+            return
+        self._send_json({"error": "Not found"}, 404)
+
+
+def main() -> None:
+    global SERVER_REF
+    cfg = load_config()
+    host = os.environ.get("LAUNCHER_HOST") or cfg.get("LAUNCHER_HOST", "127.0.0.1")
+    port = int(os.environ.get("LAUNCHER_PORT") or cfg.get("LAUNCHER_PORT", "8888"))
+
+    # Auto-start any custom apps marked with auto_start=true
+    for app in load_apps():
+        if app.get("enabled", True) and app.get("auto_start", False):
+            PM.start_app(app["id"])
+
+    server = http.server.ThreadingHTTPServer((host, port), ControlCenterHandler)
+    SERVER_REF = server
+
+    def _sig_handler(_signum: int, _frame: Any) -> None:
+        PM.stop_all()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGINT, _sig_handler)
+    signal.signal(signal.SIGTERM, _sig_handler)
+
+    try:
+        server.serve_forever()
+    finally:
+        PM.stop_all()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
