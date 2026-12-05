@@ -608,9 +608,9 @@ if exist "!INSTALL_DIR!\config.env" (
         echo STRATA_MODEL=!STRATA_MODEL!
         echo STRATA_CONTEXT=!STRATA_CONTEXT!
         echo STRATA_PORT=8080
-        echo STRATA_API_KEY=sk-strata-lokal-geheim
+        echo STRATA_API_KEY=none
         echo OPENAI_API_BASE_URL=http://127.0.0.1:8080/v1
-        echo OPENAI_API_KEY=sk-strata-lokal-geheim
+        echo OPENAI_API_KEY=sk-local
         echo ENABLE_OLLAMA_API=False
         echo WEBUI_AUTH=False
         echo PORT=3000

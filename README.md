@@ -116,9 +116,9 @@ STRATA_FAMILY=qwen4-35b-a3b
 STRATA_MODEL=Compact
 STRATA_CONTEXT=65536
 STRATA_PORT=8080
-STRATA_API_KEY=sk-strata-lokal-geheim
+STRATA_API_KEY=none
 OPENAI_API_BASE_URL=http://127.0.0.1:8080/v1
-OPENAI_API_KEY=sk-strata-lokal-geheim
+OPENAI_API_KEY=sk-local
 ENABLE_OLLAMA_API=False
 WEBUI_AUTH=False
 PORT=3000
@@ -149,7 +149,7 @@ To upgrade an existing portable folder, copy the latest `install.bat` and `start
 * **Moving the Folder:** You can move the entire folder to any other drive or path at any time. `start.bat` detects the move automatically and updates `open-webui-venv\pyvenv.cfg` to match the new location.
 * **Uninstall:** Simply delete the folder — no global Python packages, Docker images, or caches are left behind.
 * **Faster Responses in Open WebUI:** Under *Admin Panel → Settings → Interface*, you can disable automatic generation of chat titles, tags, and follow-up suggestions to eliminate brief pauses between replies.
-* **Built-in Strata UI (`http://localhost:8080`):** If prompted for an API key, enter the `STRATA_API_KEY` value from `config.env` under *About → Settings*.
+* **Built-in Strata UI (`http://localhost:8080`):** Works out-of-the-box without a key when `STRATA_API_KEY=none` (default, localhost-only). If you set a custom `STRATA_API_KEY` in `config.env`, enter that same key under *About → Settings*.
 
 ---
 

@@ -45,8 +45,8 @@ Die Modellauswahl erfolgt dynamisch über `nvidia-smi` (VRAM, mind. 6 GB) und Po
 
 ## 4. Netzwerk, Ports & API-Anbindung
 * **Strata:** Läuft lokal auf `http://127.0.0.1:8080` (Health-Check: `/health`, OpenAI-API: `/v1`, Anthropic-API: `/v1/messages`).
-* **API-Key:** `STRATA_API_KEY=sk-strata-lokal-geheim` und `OPENAI_API_KEY=sk-strata-lokal-geheim`.
-  * Externe Apps auf demselben PC können Strata direkt über `http://127.0.0.1:8080/v1` + diesen API-Key ansprechen (Open WebUI muss dafür nicht laufen).
+* **API-Key:** Standardmäßig `STRATA_API_KEY=none` (offizieller Strata-Wert für lokalen Betrieb ohne Key-Abfrage in der Strata-UI) und `OPENAI_API_KEY=sk-local` (Dummy-Key für Open WebUI).
+  * Externe Apps auf demselben PC können Strata direkt über `http://127.0.0.1:8080/v1` ansprechen (Open WebUI muss dafür nicht laufen). Bei Bedarf kann in `config.env` ein eigener `STRATA_API_KEY` gesetzt werden.
 * **Open WebUI:** Läuft auf `0.0.0.0:3000` (`HOST=0.0.0.0`, `PORT=3000`, `ENABLE_OLLAMA_API=False`).
   * Im lokalen Heimnetz für Tablets/Laptops über `http://<PC-IP>:3000` erreichbar (erfordert einmalige Windows-Firewall-Freigabe für Private Netzwerke).
   * `WEBUI_AUTH=False` ist aktiviert (anmeldefreier Single-User-Modus). **Wichtig:** Greift nur bei einer frischen `data\open-webui\webui.db` ohne bestehende Nutzerkonten.

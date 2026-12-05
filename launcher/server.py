@@ -41,9 +41,9 @@ DEFAULT_CONFIG: dict[str, str] = {
     "STRATA_MODEL": "Compact",
     "STRATA_CONTEXT": "65536",
     "STRATA_PORT": "8080",
-    "STRATA_API_KEY": "sk-strata-lokal-geheim",
+    "STRATA_API_KEY": "none",
     "OPENAI_API_BASE_URL": "http://127.0.0.1:8080/v1",
-    "OPENAI_API_KEY": "sk-strata-lokal-geheim",
+    "OPENAI_API_KEY": "sk-local",
     "ENABLE_OLLAMA_API": "False",
     "WEBUI_AUTH": "False",
     "PORT": "3000",
@@ -114,7 +114,8 @@ def save_config(updates: dict[str, Any]) -> dict[str, str]:
     if "STRATA_PORT" in clean and "OPENAI_API_BASE_URL" not in clean:
         clean["OPENAI_API_BASE_URL"] = f"http://127.0.0.1:{clean['STRATA_PORT']}/v1"
     if "STRATA_API_KEY" in clean and "OPENAI_API_KEY" not in clean:
-        clean["OPENAI_API_KEY"] = clean["STRATA_API_KEY"]
+        key_val = clean["STRATA_API_KEY"]
+        clean["OPENAI_API_KEY"] = "sk-local" if (not key_val or key_val.lower() == "none") else key_val
 
     lines: list[str] = []
     if CONFIG_PATH.is_file():
@@ -369,12 +370,13 @@ def http_probe(url: str, timeout: float = 1.2) -> bool:
 
 def fetch_strata_models(cfg: dict[str, str]) -> dict[str, Any]:
     port = cfg.get("STRATA_PORT", "8080")
-    api_key = cfg.get("STRATA_API_KEY", "")
+    api_key = cfg.get("STRATA_API_KEY", "").strip()
+    use_key = bool(api_key and api_key.lower() != "none")
     live_models: list[str] = []
     try:
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/models",
-            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+            headers={"Authorization": f"Bearer {api_key}"} if use_key else {},
         )
         with urllib.request.urlopen(req, timeout=1.5) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -653,13 +655,13 @@ class ProcessManager:
             }
         ).encode("utf-8")
 
+        headers = {"Content-Type": "application/json"}
+        if api_key.strip() and api_key.strip().lower() != "none":
+            headers["Authorization"] = f"Bearer {api_key.strip()}"
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions",
             data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {api_key}",
-            },
+            headers=headers,
             method="POST",
         )
 
