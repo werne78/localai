@@ -179,9 +179,10 @@ echo.
 :: Browser automatisch oeffnen, sobald Open WebUI antwortet (bis zu 5 Min. beim Erststart)
 start "" /min powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 150; $i++) { try { $r = Invoke-WebRequest -Uri ('http://127.0.0.1:' + $env:PORT) -UseBasicParsing -TimeoutSec 2; Start-Process ('http://localhost:' + $env:PORT); break } catch { Start-Sleep -Seconds 2 } }"
 
-:: Open WebUI ueber relocatable Python starten und beim Beenden (auch Strg+C) sauber aufraeumen
+:: Open WebUI ueber relocatable Python starten (lenkt Open WebUIs /tmp-mkdtemp strikt nach %APP_DIR%\tmp um)
 set "WEBUI_PY=%APP_DIR%\open-webui-venv\Scripts\python.exe"
-powershell -NoProfile -Command "$ec = 0; try { & $env:WEBUI_PY -c 'from open_webui import app; app()' serve --host $env:HOST --port $env:PORT; $ec = $LASTEXITCODE } finally { if ($env:STARTED_STRATA -eq '1') { Write-Host ''; Write-Host '[INFO] Open WebUI wurde beendet. Stoppe Strata KI-Server...'; if ($env:STRATA_PID) { cmd /c ('taskkill /pid ' + $env:STRATA_PID + ' /t /f >nul 2>&1') } else { cmd /c 'taskkill /fi \"WINDOWTITLE eq Strata KI-Server*\" /t /f >nul 2>&1' } }; Get-ChildItem -Path (Join-Path $env:APP_DIR 'tmp') -Filter 'open-webui-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; Write-Host '[OK] Alle Dienste wurden beendet.' }; exit $ec"
+set "WEBUI_BOOT=import os, tempfile; _m = tempfile.mkdtemp; tempfile.mkdtemp = lambda suffix=None, prefix=None, dir=None: _m(suffix=suffix, prefix=prefix, dir=(os.environ.get('TMPDIR') or dir) if (str(dir) in ('/tmp', '\tmp') or (prefix and str(prefix).startswith('open-webui-'))) else dir); from open_webui import app; app()"
+powershell -NoProfile -Command "$ec = 0; try { & $env:WEBUI_PY -c $env:WEBUI_BOOT serve --host $env:HOST --port $env:PORT; $ec = $LASTEXITCODE } finally { if ($env:STARTED_STRATA -eq '1') { Write-Host ''; Write-Host '[INFO] Open WebUI wurde beendet. Stoppe Strata KI-Server...'; if ($env:STRATA_PID) { cmd /c ('taskkill /pid ' + $env:STRATA_PID + ' /t /f >nul 2>&1') } else { cmd /c 'taskkill /fi \"WINDOWTITLE eq Strata KI-Server*\" /t /f >nul 2>&1' } }; Get-ChildItem -Path (Join-Path $env:APP_DIR 'tmp') -Filter 'open-webui-*' -Directory -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; Write-Host '[OK] Alle Dienste wurden beendet.' }; exit $ec"
 set "WEBUI_EXIT=!errorlevel!"
 
 if not "!WEBUI_EXIT!"=="0" (

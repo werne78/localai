@@ -577,7 +577,13 @@ class ProcessManager:
             [
                 str(py_exe),
                 "-c",
-                "from open_webui import app; app()",
+                (
+                    "import os, tempfile; _m = tempfile.mkdtemp; "
+                    "tempfile.mkdtemp = lambda suffix=None, prefix=None, dir=None: "
+                    "_m(suffix=suffix, prefix=prefix, dir=(os.environ.get('TMPDIR') or dir) "
+                    "if (str(dir) in ('/tmp', '\\\\tmp') or (prefix and str(prefix).startswith('open-webui-'))) else dir); "
+                    "from open_webui import app; app()"
+                ),
                 "serve",
                 "--host",
                 host,
