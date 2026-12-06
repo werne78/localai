@@ -14,7 +14,7 @@ if exist "%APP_DIR%\config.env" (
 )
 
 :: Falls Control Center bereits laeuft, direkt Browser oeffnen
-curl -sf http://127.0.0.1:!LAUNCHER_PORT!/api/status >nul 2>&1
+curl -sf http://127.0.0.1:!LAUNCHER_PORT!/api/ping >nul 2>&1
 if not errorlevel 1 (
     start "" "http://localhost:!LAUNCHER_PORT!"
     exit /b 0
@@ -59,9 +59,9 @@ if not exist "%APP_DIR%\launcher\server.py" (
 
 :: Control Center komplett ohne sichtbares Terminal-Fenster starten
 set "SERVER_PY=%APP_DIR%\launcher\server.py"
-powershell -NoProfile -Command "Start-Process -FilePath $env:PY_EXE -ArgumentList @($env:SERVER_PY) -WorkingDirectory $env:APP_DIR -WindowStyle Hidden"
+powershell -NoProfile -Command "Start-Process -FilePath $env:PY_EXE -ArgumentList ([char]34 + $env:SERVER_PY + [char]34) -WorkingDirectory $env:APP_DIR -WindowStyle Hidden"
 
-:: Kurz warten, bis der lokale Webserver bereit ist, und Browser oeffnen
-powershell -NoProfile -Command "for ($i=0; $i -lt 30; $i++) { try { $r = Invoke-WebRequest -Uri ('http://127.0.0.1:' + $env:LAUNCHER_PORT + '/api/status') -UseBasicParsing -TimeoutSec 1; Start-Process ('http://localhost:' + $env:LAUNCHER_PORT); break } catch { Start-Sleep -Milliseconds 300 } }"
+:: Kurz warten, bis /api/ping antwortet, und Browser direkt oeffnen
+powershell -NoProfile -Command "for ($i=0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest -Uri ('http://127.0.0.1:' + $env:LAUNCHER_PORT + '/api/ping') -UseBasicParsing -TimeoutSec 2; Start-Process ('http://localhost:' + $env:LAUNCHER_PORT); break } catch { Start-Sleep -Milliseconds 250 } }"
 
 exit /b 0

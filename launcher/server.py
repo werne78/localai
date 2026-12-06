@@ -879,6 +879,10 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(html)
             return
 
+        if path == "/api/ping":
+            self._send_json({"ok": True})
+            return
+
         if path == "/api/status":
             self._send_json(PM.get_full_status())
             return
