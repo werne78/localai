@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
-title Lokales KI-Paket (llama.cpp + Open WebUI) - Installation & Upgrade
+title Lokales KI-Paket (llama.cpp + Open WebUI) - Installation ^& Upgrade
 
 :: Konfigurierbare Quellen/Versionen
 set "LLAMA_FALLBACK_TAG=b13053"
@@ -681,9 +681,9 @@ echo ------------------------------------------------------------------------
 echo   SO STARTEST DU JETZT ALLES ZUSAMMEN:
 echo ------------------------------------------------------------------------
 echo   - Empfohlen (ohne Terminalfenster): Doppelklick auf "launcher.bat"
-echo     -> Oeffnet das Control Center unter http://localhost:8888
+echo     -^> Oeffnet das Control Center unter http://localhost:8888
 echo   - Klassisch (Konsole):              Doppelklick auf "start.bat"
-echo     -> Startet llama.cpp + Open WebUI direkt unter http://localhost:3000
+echo     -^> Startet llama.cpp + Open WebUI direkt unter http://localhost:3000
 echo ========================================================================
 echo.
 pause
