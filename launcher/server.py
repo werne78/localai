@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""LocalAI Portable Control Center - Zero-dependency WebUI & Process Manager.
+"""LocalAI Portable Control Center (llama.cpp + Open WebUI) - Zero-dependency WebUI.
 
 Runs on the portable Python 3.12 runtime (stdlib only) to start, stop, monitor,
-benchmark, and configure Strata, Open WebUI, and extensible user apps (e.g.
+benchmark, and configure llama.cpp, Open WebUI, and extensible user apps (e.g.
 DocScan, PicScan) with hidden console windows and live in-browser log streaming.
 """
 
@@ -14,11 +14,11 @@ import http.server
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
 import subprocess
-import sys
 import threading
 import time
 import urllib.error
@@ -36,12 +36,49 @@ INDEX_HTML_PATH = LAUNCHER_DIR / "index.html"
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
+MODEL_PRESETS: list[dict[str, Any]] = [
+    {
+        "id": "gemma4-12b-q4",
+        "name": "Gemma 4 12B (UD-Q4_K_XL)",
+        "hf_repo": "unsloth/gemma-4-12b-it-GGUF:UD-Q4_K_XL",
+        "default_ctx": 32768,
+        "vram_hint": "8-12 GB VRAM",
+        "vision": True,
+    },
+    {
+        "id": "gemma4-12b-q8",
+        "name": "Gemma 4 12B (Q8_0)",
+        "hf_repo": "unsloth/gemma-4-12b-it-GGUF:Q8_0",
+        "default_ctx": 32768,
+        "vram_hint": "16+ GB VRAM",
+        "vision": True,
+    },
+    {
+        "id": "qwen4-35b-q4",
+        "name": "Qwen4-35B-A3B (UD-Q4_K_XL)",
+        "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
+        "default_ctx": 65536,
+        "vram_hint": "24+ GB VRAM / 32+ GB RAM",
+        "vision": True,
+    },
+    {
+        "id": "qwen4-35b-iq3",
+        "name": "Qwen4-35B-A3B (UD-IQ3_XXS)",
+        "hf_repo": "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ3_XXS",
+        "default_ctx": 32768,
+        "vram_hint": "12+ GB VRAM / 32 GB RAM",
+        "vision": True,
+    },
+]
+
 DEFAULT_CONFIG: dict[str, str] = {
-    "STRATA_FAMILY": "qwen4-35b-a3b",
-    "STRATA_MODEL": "Compact",
-    "STRATA_CONTEXT": "65536",
-    "STRATA_PORT": "8080",
-    "STRATA_API_KEY": "none",
+    "LLAMA_MODEL_NAME": "Gemma 4 12B (UD-Q4_K_XL)",
+    "LLAMA_HF_REPO": "unsloth/gemma-4-12b-it-GGUF:UD-Q4_K_XL",
+    "LLAMA_CTX": "32768",
+    "LLAMA_GPU_LAYERS": "99",
+    "LLAMA_PORT": "8080",
+    "LLAMA_API_KEY": "none",
+    "LLAMA_EXTRA_ARGS": "",
     "OPENAI_API_BASE_URL": "http://127.0.0.1:8080/v1",
     "OPENAI_API_KEY": "sk-local",
     "ENABLE_OLLAMA_API": "False",
@@ -56,13 +93,13 @@ DEFAULT_APPS: list[dict[str, Any]] = [
     {
         "id": "docscan",
         "name": "DocScan",
-        "description": "Local OCR & Strata LLM document auto-filing",
+        "description": "Local OCR & LLM document auto-filing",
         "icon": "doc",
         "cwd": str(APP_DIR.parent / "docscan"),
         "command": "start.bat",
         "url": "http://localhost:8000",
         "health_url": "http://127.0.0.1:8000/",
-        "requires_strata": True,
+        "requires_llm": True,
         "auto_start": False,
         "enabled": True,
         "env": {},
@@ -76,7 +113,7 @@ DEFAULT_APPS: list[dict[str, Any]] = [
         "command": "start.bat",
         "url": "http://localhost:8001",
         "health_url": "http://127.0.0.1:8001/",
-        "requires_strata": True,
+        "requires_llm": True,
         "auto_start": False,
         "enabled": True,
         "env": {},
@@ -110,11 +147,10 @@ def save_config(updates: dict[str, Any]) -> dict[str, str]:
         if k in allowed and v is not None:
             clean[k] = str(v).strip()
 
-    # Keep OPENAI_API_BASE_URL & OPENAI_API_KEY synced when STRATA_PORT/KEY change
-    if "STRATA_PORT" in clean and "OPENAI_API_BASE_URL" not in clean:
-        clean["OPENAI_API_BASE_URL"] = f"http://127.0.0.1:{clean['STRATA_PORT']}/v1"
-    if "STRATA_API_KEY" in clean and "OPENAI_API_KEY" not in clean:
-        key_val = clean["STRATA_API_KEY"]
+    if "LLAMA_PORT" in clean and "OPENAI_API_BASE_URL" not in clean:
+        clean["OPENAI_API_BASE_URL"] = f"http://127.0.0.1:{clean['LLAMA_PORT']}/v1"
+    if "LLAMA_API_KEY" in clean and "OPENAI_API_KEY" not in clean:
+        key_val = clean["LLAMA_API_KEY"]
         clean["OPENAI_API_KEY"] = "sk-local" if (not key_val or key_val.lower() == "none") else key_val
 
     lines: list[str] = []
@@ -122,7 +158,7 @@ def save_config(updates: dict[str, Any]) -> dict[str, str]:
         lines = CONFIG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
     else:
         lines = [
-            "# Lokales KI-Paket - Zentrale Konfiguration",
+            "# Lokales KI-Paket (llama.cpp + Open WebUI) - Zentrale Konfiguration",
             "# Hinweis: Daten-, Cache- und Temp-Pfade werden beim Start automatisch relativ zum Ordner gesetzt.",
         ]
 
@@ -150,6 +186,7 @@ def build_portable_env(cfg: dict[str, str], extra: dict[str, str] | None = None)
     env = os.environ.copy()
     for sub in (
         "data/open-webui",
+        "cache/llama-cpp",
         "cache/huggingface",
         "cache/uv-python",
         "cache/uv-cache",
@@ -162,10 +199,12 @@ def build_portable_env(cfg: dict[str, str], extra: dict[str, str] | None = None)
     ):
         (APP_DIR / sub).mkdir(parents=True, exist_ok=True)
 
+    llama_port = cfg.get("LLAMA_PORT", "8080")
     env.update(cfg)
     env.update(
         {
             "APP_DIR": str(APP_DIR),
+            "LLAMA_CACHE": str(APP_DIR / "cache" / "llama-cpp"),
             "DATA_DIR": str(APP_DIR / "data" / "open-webui"),
             "HF_HOME": str(APP_DIR / "cache" / "huggingface"),
             "HUGGINGFACE_HUB_CACHE": str(APP_DIR / "cache" / "huggingface" / "hub"),
@@ -180,7 +219,8 @@ def build_portable_env(cfg: dict[str, str], extra: dict[str, str] | None = None)
             "TMPDIR": str(APP_DIR / "tmp"),
             "TEMP": str(APP_DIR / "tmp"),
             "TMP": str(APP_DIR / "tmp"),
-            "STRATA_API_BASE_URL": f"http://127.0.0.1:{cfg.get('STRATA_PORT', '8080')}/v1",
+            "LLM_API_BASE_URL": f"http://127.0.0.1:{llama_port}/v1",
+            "OPENAI_API_BASE_URL": f"http://127.0.0.1:{llama_port}/v1",
             "PYTHONUNBUFFERED": "1",
         }
     )
@@ -255,7 +295,7 @@ def save_apps(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def slugify_app_id(raw: str) -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "-", raw.strip().lower()).strip("-")
-    if not slug or slug in ("strata", "open-webui"):
+    if not slug or slug in ("llama", "open-webui"):
         slug = f"app-{int(time.time())}"
     return slug[:32]
 
@@ -362,15 +402,14 @@ def http_probe(url: str, timeout: float = 1.2) -> bool:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return 200 <= resp.status < 500
     except urllib.error.HTTPError as exc:
-        # 401/403/405 still means the HTTP server is up and responding
         return exc.code < 500
     except Exception:
         return False
 
 
-def fetch_strata_models(cfg: dict[str, str]) -> dict[str, Any]:
-    port = cfg.get("STRATA_PORT", "8080")
-    api_key = cfg.get("STRATA_API_KEY", "").strip()
+def fetch_llama_models(cfg: dict[str, str]) -> dict[str, Any]:
+    port = cfg.get("LLAMA_PORT", "8080")
+    api_key = cfg.get("LLAMA_API_KEY", "").strip()
     use_key = bool(api_key and api_key.lower() != "none")
     live_models: list[str] = []
     try:
@@ -387,21 +426,30 @@ def fetch_strata_models(cfg: dict[str, str]) -> dict[str, Any]:
     except Exception:
         pass
 
-    # Also discover locally configured Strata run profiles in strata\strata-*.json
-    installed_profiles: list[dict[str, str]] = []
-    strata_dir = APP_DIR / "strata"
-    if strata_dir.is_dir():
-        for jf in sorted(strata_dir.glob("strata-*.json")):
-            installed_profiles.append({"name": jf.stem.replace("strata-", ""), "file": jf.name})
+    # Discover cached .gguf files inside cache\llama-cpp
+    cached_files: list[dict[str, Any]] = []
+    cache_dir = APP_DIR / "cache" / "llama-cpp"
+    if cache_dir.is_dir():
+        for gf in sorted(cache_dir.glob("*.gguf")):
+            if "mmproj" in gf.name.lower():
+                continue
+            cached_files.append(
+                {
+                    "name": gf.name,
+                    "size_gb": round(gf.stat().st_size / (1024 ** 3), 2),
+                }
+            )
 
     return {
         "configured": {
-            "family": cfg.get("STRATA_FAMILY", ""),
-            "model": cfg.get("STRATA_MODEL", ""),
-            "context": cfg.get("STRATA_CONTEXT", ""),
+            "name": cfg.get("LLAMA_MODEL_NAME", ""),
+            "hf_repo": cfg.get("LLAMA_HF_REPO", ""),
+            "context": cfg.get("LLAMA_CTX", ""),
+            "gpu_layers": cfg.get("LLAMA_GPU_LAYERS", "99"),
         },
         "live": live_models,
-        "installed_profiles": installed_profiles,
+        "cached_gguf": cached_files,
+        "presets": MODEL_PRESETS,
     }
 
 
@@ -429,14 +477,13 @@ class ManagedService:
             return
         with self.lock:
             self.logs.append(f"[{ts}] {clean}")
-        if self.service_id == "strata":
-            self._parse_strata_metrics(clean)
+        if self.service_id == "llama":
+            self._parse_llama_metrics(clean)
 
-    def _parse_strata_metrics(self, line: str) -> None:
-        # Opportunistically parse tok/s & TTFT if emitted in Strata/llama.cpp logs
-        m_decode = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:tok/s|tokens/s)", line, re.IGNORECASE)
-        if m_decode:
-            val = float(m_decode.group(1))
+    def _parse_llama_metrics(self, line: str) -> None:
+        m = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:tokens per second|tok/s|tokens/s)", line, re.IGNORECASE)
+        if m:
+            val = float(m.group(1))
             if "prompt" in line.lower() or "prefill" in line.lower():
                 self.metrics["last_log_prompt_tps"] = round(val, 1)
             else:
@@ -526,7 +573,7 @@ class ManagedService:
 class ProcessManager:
     def __init__(self) -> None:
         self.services: dict[str, ManagedService] = {
-            "strata": ManagedService("strata"),
+            "llama": ManagedService("llama"),
             "open-webui": ManagedService("open-webui"),
         }
         self.benchmarks: collections.deque[dict[str, Any]] = collections.deque(maxlen=10)
@@ -538,25 +585,57 @@ class ProcessManager:
                 self.services[sid] = ManagedService(sid)
             return self.services[sid]
 
-    def start_strata(self) -> dict[str, Any]:
+    def start_llama(self) -> dict[str, Any]:
         cfg = load_config()
-        port = cfg.get("STRATA_PORT", "8080")
+        port = cfg.get("LLAMA_PORT", "8080")
         if http_probe(f"http://127.0.0.1:{port}/health"):
-            return {"ok": True, "message": f"Strata is already running on port {port}."}
+            return {"ok": True, "message": f"llama.cpp server is already running on port {port}."}
 
-        strata_dir = APP_DIR / "strata"
-        start_bat = strata_dir / "START-HERE.bat"
-        if not start_bat.is_file():
-            return {"ok": False, "error": f"Strata not installed ({start_bat} missing). Run install.bat first."}
+        llama_dir = APP_DIR / "llama-cpp"
+        llama_exe = llama_dir / "llama-server.exe"
+        if not llama_exe.is_file():
+            return {"ok": False, "error": f"llama.cpp not installed ({llama_exe} missing). Run install.bat first."}
 
-        env = build_portable_env(cfg, {"BROWSER": "none"})
-        svc = self._get_or_create("strata")
-        svc.start(["cmd.exe", "/c", "START-HERE.bat", "--no-browser"], cwd=strata_dir, env=env)
-        return {"ok": True, "message": "Strata starting in hidden background process."}
+        hf_repo = cfg.get("LLAMA_HF_REPO", "").strip()
+        if not hf_repo:
+            return {"ok": False, "error": "LLAMA_HF_REPO is not configured in config.env."}
 
-    def stop_strata(self) -> dict[str, Any]:
-        self._get_or_create("strata").stop()
-        return {"ok": True, "message": "Strata stopped."}
+        cmd = [
+            str(llama_exe),
+            "-hf",
+            hf_repo,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            port,
+            "--ctx-size",
+            cfg.get("LLAMA_CTX", "32768"),
+            "-ngl",
+            cfg.get("LLAMA_GPU_LAYERS", "99"),
+            "--flash-attn",
+            "on",
+            "--jinja",
+            "--metrics",
+        ]
+        api_key = cfg.get("LLAMA_API_KEY", "").strip()
+        if api_key and api_key.lower() != "none":
+            cmd += ["--api-key", api_key]
+
+        extra_args = cfg.get("LLAMA_EXTRA_ARGS", "").strip()
+        if extra_args:
+            try:
+                cmd += shlex.split(extra_args, posix=False)
+            except ValueError:
+                cmd += extra_args.split()
+
+        env = build_portable_env(cfg)
+        svc = self._get_or_create("llama")
+        svc.start(cmd, cwd=llama_dir, env=env)
+        return {"ok": True, "message": f"llama.cpp starting ({cfg.get('LLAMA_MODEL_NAME', hf_repo)}) in hidden background process."}
+
+    def stop_llama(self) -> dict[str, Any]:
+        self._get_or_create("llama").stop()
+        return {"ok": True, "message": "llama.cpp server stopped."}
 
     def start_open_webui(self) -> dict[str, Any]:
         cfg = load_config()
@@ -617,10 +696,10 @@ class ProcessManager:
             return {"ok": False, "error": f"Working directory not found: {cwd}"}
 
         cfg = load_config()
-        if app.get("requires_strata"):
-            strata_port = cfg.get("STRATA_PORT", "8080")
-            if not http_probe(f"http://127.0.0.1:{strata_port}/health") and not self._get_or_create("strata").is_proc_alive():
-                self.start_strata()
+        if app.get("requires_llm") or app.get("requires_strata"):
+            llama_port = cfg.get("LLAMA_PORT", "8080")
+            if not http_probe(f"http://127.0.0.1:{llama_port}/health") and not self._get_or_create("llama").is_proc_alive():
+                self.start_llama()
 
         extra_env = app.get("env") if isinstance(app.get("env"), dict) else {}
         env = build_portable_env(cfg, extra_env)
@@ -641,13 +720,13 @@ class ProcessManager:
 
     def run_benchmark(self, prompt: str = "Explain in two short sentences why local AI is useful.") -> dict[str, Any]:
         cfg = load_config()
-        port = cfg.get("STRATA_PORT", "8080")
-        api_key = cfg.get("STRATA_API_KEY", "")
-        models_info = fetch_strata_models(cfg)
+        port = cfg.get("LLAMA_PORT", "8080")
+        api_key = cfg.get("LLAMA_API_KEY", "").strip()
+        models_info = fetch_llama_models(cfg)
         model_id = (
             models_info["live"][0]
             if models_info["live"]
-            else f"{cfg.get('STRATA_FAMILY', 'qwen4-35b-a3b')}-{cfg.get('STRATA_MODEL', 'Compact')}"
+            else cfg.get("LLAMA_MODEL_NAME", "local-model")
         )
 
         body = json.dumps(
@@ -662,8 +741,8 @@ class ProcessManager:
         ).encode("utf-8")
 
         headers = {"Content-Type": "application/json"}
-        if api_key.strip() and api_key.strip().lower() != "none":
-            headers["Authorization"] = f"Bearer {api_key.strip()}"
+        if api_key and api_key.lower() != "none":
+            headers["Authorization"] = f"Bearer {api_key}"
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/v1/chat/completions",
             data=body,
@@ -719,7 +798,7 @@ class ProcessManager:
                             if len(preview_parts) < 40:
                                 preview_parts.append(text)
         except Exception as exc:
-            return {"ok": False, "error": f"Benchmark failed (is Strata ready on port {port}?): {exc}"}
+            return {"ok": False, "error": f"Benchmark failed (is llama.cpp ready on port {port}?): {exc}"}
 
         t_end = time.perf_counter()
         total_s = max(t_end - t_start, 0.001)
@@ -773,13 +852,13 @@ class ProcessManager:
     def get_full_status(self) -> dict[str, Any]:
         cfg = load_config()
         lan_ip = get_lan_ip()
-        strata_port = cfg.get("STRATA_PORT", "8080")
+        llama_port = cfg.get("LLAMA_PORT", "8080")
         webui_port = cfg.get("PORT", "3000")
 
-        strata_st = self._service_status(
-            "strata",
-            f"http://127.0.0.1:{strata_port}/health",
-            f"http://localhost:{strata_port}",
+        llama_st = self._service_status(
+            "llama",
+            f"http://127.0.0.1:{llama_port}/health",
+            f"http://localhost:{llama_port}",
         )
         webui_st = self._service_status(
             "open-webui",
@@ -817,10 +896,10 @@ class ProcessManager:
                 "gpu": get_gpu_info(),
             },
             "services": {
-                "strata": strata_st,
+                "llama": llama_st,
                 "open_webui": webui_st,
             },
-            "models": fetch_strata_models(cfg),
+            "models": fetch_llama_models(cfg),
             "benchmarks": list(self.benchmarks),
             "apps": apps_status,
             "config": cfg,
@@ -839,7 +918,6 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Keep stdout clean (Control Center runs windowless)
         return
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
@@ -908,11 +986,16 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
         path = parsed.path
         body = self._read_json_body()
 
-        if path == "/api/service/strata/start":
-            self._send_json(PM.start_strata())
+        if path == "/api/service/llama/start":
+            self._send_json(PM.start_llama())
             return
-        if path == "/api/service/strata/stop":
-            self._send_json(PM.stop_strata())
+        if path == "/api/service/llama/stop":
+            self._send_json(PM.stop_llama())
+            return
+        if path == "/api/service/llama/restart":
+            PM.stop_llama()
+            time.sleep(0.4)
+            self._send_json(PM.start_llama())
             return
         if path == "/api/service/open-webui/start":
             self._send_json(PM.start_open_webui())
@@ -921,12 +1004,33 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(PM.stop_open_webui())
             return
         if path == "/api/service/all/start":
-            r1 = PM.start_strata()
+            r1 = PM.start_llama()
             r2 = PM.start_open_webui()
-            self._send_json({"ok": r1.get("ok") and r2.get("ok"), "strata": r1, "open_webui": r2})
+            self._send_json({"ok": r1.get("ok") and r2.get("ok"), "llama": r1, "open_webui": r2})
             return
         if path == "/api/service/all/stop":
             self._send_json(PM.stop_all())
+            return
+
+        if path == "/api/model/select":
+            preset_id = str(body.get("preset_id") or "").strip()
+            restart = bool(body.get("restart", False))
+            preset = next((p for p in MODEL_PRESETS if p["id"] == preset_id), None)
+            if not preset:
+                self._send_json({"ok": False, "error": f"Unknown preset '{preset_id}'."}, 400)
+                return
+            cfg = save_config(
+                {
+                    "LLAMA_MODEL_NAME": preset["name"],
+                    "LLAMA_HF_REPO": preset["hf_repo"],
+                    "LLAMA_CTX": str(preset["default_ctx"]),
+                }
+            )
+            if restart:
+                PM.stop_llama()
+                time.sleep(0.4)
+                PM.start_llama()
+            self._send_json({"ok": True, "message": f"Selected {preset['name']}.", "config": cfg})
             return
 
         if path == "/api/config":
@@ -957,7 +1061,7 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
                 "command": str(body.get("command") or "start.bat").strip(),
                 "url": str(body.get("url") or "").strip(),
                 "health_url": str(body.get("health_url") or "").strip(),
-                "requires_strata": bool(body.get("requires_strata", False)),
+                "requires_llm": bool(body.get("requires_llm", False)),
                 "auto_start": bool(body.get("auto_start", False)),
                 "enabled": bool(body.get("enabled", True)),
                 "env": body.get("env") if isinstance(body.get("env"), dict) else {},
@@ -1017,7 +1121,6 @@ def main() -> None:
     host = os.environ.get("LAUNCHER_HOST") or cfg.get("LAUNCHER_HOST", "127.0.0.1")
     port = int(os.environ.get("LAUNCHER_PORT") or cfg.get("LAUNCHER_PORT", "8888"))
 
-    # Auto-start any custom apps marked with auto_start=true
     for app in load_apps():
         if app.get("enabled", True) and app.get("auto_start", False):
             PM.start_app(app["id"])
