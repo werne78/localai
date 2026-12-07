@@ -2,13 +2,13 @@
   {
     "id": "docscan",
     "name": "DocScan",
-    "description": "Local OCR & Strata LLM document auto-filing",
+    "description": "Local OCR & LLM document auto-filing",
     "icon": "doc",
     "cwd": "..\\docscan",
     "command": "start.bat",
     "url": "http://localhost:8000",
     "health_url": "http://127.0.0.1:8000/",
-    "requires_strata": true,
+    "requires_llm": true,
     "auto_start": false,
     "enabled": true,
     "env": {}
@@ -22,7 +22,7 @@
     "command": "start.bat",
     "url": "http://localhost:8001",
     "health_url": "http://127.0.0.1:8001/",
-    "requires_strata": true,
+    "requires_llm": true,
     "auto_start": false,
     "enabled": true,
     "env": {}
