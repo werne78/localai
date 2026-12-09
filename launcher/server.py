@@ -201,6 +201,9 @@ def build_portable_env(cfg: dict[str, str], extra: dict[str, str] | None = None)
 
     llama_port = cfg.get("LLAMA_PORT", "8080")
     env.update(cfg)
+    # llama-server reads LLAMA_API_KEY directly from the environment; remove it when disabled ("none" / empty)
+    if not str(env.get("LLAMA_API_KEY", "")).strip() or str(env.get("LLAMA_API_KEY", "")).strip().lower() == "none":
+        env.pop("LLAMA_API_KEY", None)
     env.update(
         {
             "APP_DIR": str(APP_DIR),

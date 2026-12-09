@@ -112,6 +112,7 @@ if not errorlevel 1 (
 
 set "LLAMA_DIR=%APP_DIR%\llama-cpp"
 set "LLAMA_EXE=%APP_DIR%\llama-cpp\llama-server.exe"
+if /i "!LLAMA_API_KEY!"=="none" set "LLAMA_API_KEY="
 del "%APP_DIR%\tmp\llama.pid" 2>nul
 powershell -NoProfile -Command "$args = @('-hf', $env:LLAMA_HF_REPO, '--host', '127.0.0.1', '--port', $env:LLAMA_PORT, '--ctx-size', $env:LLAMA_CTX, '-ngl', $env:LLAMA_GPU_LAYERS, '--flash-attn', 'on', '--jinja', '--metrics'); if ($env:LLAMA_API_KEY -and $env:LLAMA_API_KEY.Trim().ToLower() -ne 'none') { $args += @('--api-key', $env:LLAMA_API_KEY.Trim()) }; if ($env:LLAMA_EXTRA_ARGS) { $args += ($env:LLAMA_EXTRA_ARGS -split '\s+' | Where-Object { $_ }) }; $p = Start-Process -FilePath $env:LLAMA_EXE -ArgumentList $args -WorkingDirectory $env:LLAMA_DIR -WindowStyle Minimized -PassThru; [System.IO.File]::WriteAllText([System.IO.Path]::Combine($env:APP_DIR, 'tmp', 'llama.pid'), $p.Id.ToString())"
 if exist "%APP_DIR%\tmp\llama.pid" (
