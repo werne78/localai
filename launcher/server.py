@@ -298,9 +298,102 @@ def save_apps(apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def slugify_app_id(raw: str) -> str:
     slug = re.sub(r"[^a-z0-9_-]+", "-", raw.strip().lower()).strip("-")
-    if not slug or slug in ("llama", "open-webui"):
+    if not slug or slug in ("llama", "open-webui", "launcher"):
         slug = f"app-{int(time.time())}"
     return slug[:32]
+
+
+def parse_int_port(val: Any) -> int | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s.isdigit():
+        return None
+    p = int(s)
+    return p if 1 <= p <= 65535 else None
+
+
+def extract_port_from_url(url: str) -> int | None:
+    raw = str(url or "").strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = "http://" + raw
+    try:
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.port is not None:
+            return parsed.port
+        if parsed.hostname:
+            if parsed.scheme == "http":
+                return 80
+            if parsed.scheme == "https":
+                return 443
+    except ValueError:
+        return None
+    return None
+
+
+def get_app_port(app: dict[str, Any]) -> int | None:
+    for key in ("url", "health_url"):
+        p = extract_port_from_url(str(app.get(key) or ""))
+        if p is not None:
+            return p
+    env = app.get("env")
+    if isinstance(env, dict):
+        for ek in ("PORT", "APP_PORT", "SERVER_PORT"):
+            p = parse_int_port(env.get(ek))
+            if p is not None:
+                return p
+    return None
+
+
+def detect_port_conflicts(cfg: dict[str, str], apps: list[dict[str, Any]]) -> dict[str, Any]:
+    entries: list[dict[str, Any]] = []
+    ports_by_id: dict[str, int | None] = {}
+
+    core_defs = [
+        ("llama", "llama.cpp", parse_int_port(cfg.get("LLAMA_PORT", "8080"))),
+        ("open-webui", "Open WebUI", parse_int_port(cfg.get("PORT", "3000"))),
+        ("launcher", "Control Center", parse_int_port(os.environ.get("LAUNCHER_PORT") or cfg.get("LAUNCHER_PORT", "8888"))),
+    ]
+    for cid, cname, cport in core_defs:
+        ports_by_id[cid] = cport
+        if cport is not None:
+            entries.append({"id": cid, "name": cname, "kind": "core", "port": cport})
+
+    for app in apps:
+        aid = str(app.get("id") or "").strip()
+        if not aid or not app.get("enabled", True):
+            continue
+        aport = get_app_port(app)
+        ports_by_id[aid] = aport
+        if aport is not None:
+            entries.append({"id": aid, "name": str(app.get("name") or aid), "kind": "app", "port": aport})
+
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for item in entries:
+        grouped.setdefault(item["port"], []).append(item)
+
+    conflicts: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
+    for port in sorted(grouped.keys()):
+        group = grouped[port]
+        if len(group) > 1:
+            conflicts.append(
+                {
+                    "port": port,
+                    "services": [{"id": g["id"], "name": g["name"], "kind": g["kind"]} for g in group],
+                }
+            )
+            for g in group:
+                others = [o["name"] for o in group if o["id"] != g["id"]]
+                by_id[g["id"]] = {
+                    "port": port,
+                    "others": others,
+                    "other_ids": [o["id"] for o in group if o["id"] != g["id"]],
+                }
+
+    return {"conflicts": conflicts, "by_id": by_id, "ports_by_id": ports_by_id}
 
 
 # ---------------------------------------------------------------------------
@@ -699,6 +792,26 @@ class ProcessManager:
             return {"ok": False, "error": f"Working directory not found: {cwd}"}
 
         cfg = load_config()
+
+        # Check for active port conflicts before starting
+        port_info = detect_port_conflicts(cfg, apps)
+        conflict = port_info["by_id"].get(app_id)
+        if conflict:
+            active_peers: list[str] = []
+            for peer_id, peer_name in zip(conflict["other_ids"], conflict["others"]):
+                if peer_id == "launcher":
+                    active_peers.append(peer_name)
+                elif self._get_or_create(peer_id).is_proc_alive():
+                    active_peers.append(peer_name)
+            if active_peers:
+                return {
+                    "ok": False,
+                    "error": (
+                        f"Port {conflict['port']} is already in use by {', '.join(active_peers)}. "
+                        f"Stop {', '.join(active_peers)} or change the port in Edit."
+                    ),
+                }
+
         if app.get("requires_llm") or app.get("requires_strata"):
             llama_port = cfg.get("LLAMA_PORT", "8080")
             if not http_probe(f"http://127.0.0.1:{llama_port}/health") and not self._get_or_create("llama").is_proc_alive():
@@ -870,8 +983,15 @@ class ProcessManager:
             f"http://{lan_ip}:{webui_port}" if lan_ip else "",
         )
 
+        apps = load_apps()
+        port_info = detect_port_conflicts(cfg, apps)
+        llama_st["port"] = port_info["ports_by_id"].get("llama")
+        llama_st["port_conflict"] = port_info["by_id"].get("llama")
+        webui_st["port"] = port_info["ports_by_id"].get("open-webui")
+        webui_st["port_conflict"] = port_info["by_id"].get("open-webui")
+
         apps_status: list[dict[str, Any]] = []
-        for app in load_apps():
+        for app in apps:
             aid = app.get("id", "")
             if not aid:
                 continue
@@ -888,6 +1008,8 @@ class ProcessManager:
                     **app,
                     **st,
                     "cwd_exists": cwd_path.is_dir(),
+                    "port": port_info["ports_by_id"].get(aid),
+                    "port_conflict": port_info["by_id"].get(aid),
                 }
             )
 
@@ -905,6 +1027,7 @@ class ProcessManager:
             "models": fetch_llama_models(cfg),
             "benchmarks": list(self.benchmarks),
             "apps": apps_status,
+            "port_conflicts": port_info["conflicts"],
             "config": cfg,
         }
 
@@ -1078,7 +1201,12 @@ class ControlCenterHandler(http.server.BaseHTTPRequestHandler):
             if not replaced:
                 apps.append(entry)
             save_apps(apps)
-            self._send_json({"ok": True, "app": entry, "apps": apps})
+            port_info = detect_port_conflicts(load_config(), apps)
+            conflict = port_info["by_id"].get(app_id)
+            resp: dict[str, Any] = {"ok": True, "app": entry, "apps": apps}
+            if conflict:
+                resp["warning"] = f"Port {conflict['port']} is also used by {', '.join(conflict['others'])}."
+            self._send_json(resp)
             return
 
         m_start = re.match(r"^/api/apps/([^/]+)/start$", path)

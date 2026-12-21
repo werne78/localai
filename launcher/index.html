@@ -155,6 +155,18 @@
   }
   #toast.show { opacity: 1; transform: translateY(0); }
   .warn-text { color: var(--amber); font-size: 12px; }
+  .conflict-text { color: #fca5a5; font-size: 12px; font-weight: 600; margin-top: 4px; }
+  .card-conflict { border-color: rgba(239, 68, 68, 0.55); }
+  .alert-banner {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fecaca;
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    font-size: 13px;
+  }
+  .alert-banner strong { color: #f87171; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -203,6 +215,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Port Conflict Banner -->
+  <div id="portConflictBanner" class="alert-banner hidden"></div>
 
   <!-- Core Services -->
   <div class="grid-2">
@@ -491,12 +506,24 @@ function render() {
     lanWrap.classList.add('hidden');
   }
 
+  // Port Conflict Banner
+  const banner = document.getElementById('portConflictBanner');
+  if (state.port_conflicts && state.port_conflicts.length) {
+    const items = state.port_conflicts.map(c =>
+      `Port <code>${c.port}</code>: ${c.services.map(s => esc(s.name)).join(', ')}`
+    ).join(' &nbsp;|&nbsp; ');
+    banner.innerHTML = `<strong>&#9888; Port Conflict Detected:</strong> ${items} — assign unique ports via <em>Edit</em> or <em>Configuration</em>.`;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
   // Apps Grid
   const grid = document.getElementById('appsGrid');
   grid.innerHTML = '';
   (state.apps || []).forEach(app => {
     const card = document.createElement('div');
-    card.className = 'card';
+    card.className = 'card' + (app.port_conflict ? ' card-conflict' : '');
     card.innerHTML = `
       <div class="card-title">
         <span>${esc(app.name)}</span>
@@ -505,9 +532,11 @@ function render() {
       <div style="font-size:12px; color:var(--muted); margin-bottom:6px">${esc(app.description || 'Custom local app')}</div>
       <div class="meta-row" style="margin:4px 0 8px">
         <span>Dir: <code>${esc(app.cwd || '.')}</code></span>
+        ${app.port ? `<span>Port: <code>${app.port}</code></span>` : ''}
         ${app.pid ? `<span>PID ${app.pid} · ${fmtUptime(app.uptime_sec)}</span>` : ''}
       </div>
       ${!app.cwd_exists ? `<div class="warn-text">Folder not found — click Edit to set path.</div>` : ''}
+      ${app.port_conflict ? `<div class="conflict-text">&#9888; Port ${app.port_conflict.port} conflict with: ${esc(app.port_conflict.others.join(', '))}</div>` : ''}
       <div class="actions">
         <button class="btn-green btn-sm" onclick="callApi('/api/apps/${encodeURIComponent(app.id)}/start', 'Starting ${esc(app.name)}...')">Start</button>
         <button class="btn-danger btn-sm" onclick="callApi('/api/apps/${encodeURIComponent(app.id)}/stop', 'Stopping ${esc(app.name)}...')">Stop</button>
@@ -663,7 +692,7 @@ async function saveAppForm(ev) {
   const res = await callApi('/api/apps', 'Saving app...', 'POST', payload);
   if (res && res.ok) {
     closeAppModal();
-    toast('App saved.');
+    toast(res.warning ? 'Saved — Warning: ' + res.warning : 'App saved.');
   }
 }
 
